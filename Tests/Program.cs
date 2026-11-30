@@ -953,6 +953,7 @@ internal static partial class Program
             ("Good Master resistance clears only after confirmed sample removal", TestMasterResistanceRemovalTransition),
             ("Editor saves update the MainWindow product catalog", TestEditorCatalogRefresh),
             ("Settings target selection preserves runtime and per-file profiles", TestSettingsConfigurationTarget),
+            ("Manual label printing never saves configuration", TestManualLabelSettingsIsolation),
             ("Offline selected-model saves preserve large discard IO and runtime safety", TestOfflineSettingsDiscardCapacity),
             ("Catalog geometry remains fixed during recycling and filtering", TestCatalogStableGeometry),
             ("Catalog deletion requires confirmation and preserves active THT", TestCatalogDeleteConfirmation),
@@ -2701,8 +2702,8 @@ internal static partial class Program
                settingsSource.Contains("private async Task<bool> PersistSettingsAsync()", StringComparison.Ordinal) &&
                settingsSource.Contains("CommitPendingEditorValues();", StringComparison.Ordinal) &&
                settingsSource.Contains("await NotifySettingsSavedAsync();", StringComparison.Ordinal) &&
-               settingsSource.Contains("ConnectLabelPrinterAsync(_vm.Settings.Label, selectionToken)", StringComparison.Ordinal) &&
-               settingsSource.Contains("DisconnectLabelPrinterAsync()", StringComparison.Ordinal) &&
+               settingsSource.Contains("ConnectLabelPrinterAsync(_vm.ManualLabel, selectionToken)", StringComparison.Ordinal) &&
+               settingsSource.Contains("DisconnectLabelPrinterAsync(selectionToken)", StringComparison.Ordinal) &&
                settingsSource.Contains("new ComPortOption(savedPort, savedPort)", StringComparison.Ordinal) &&
                !settingsSource.Contains("$\"{savedPort} - chưa kết nối\"", StringComparison.Ordinal),
             "Selecting a printer COM applies live without autosave; explicit Save uses one validated save pipeline");

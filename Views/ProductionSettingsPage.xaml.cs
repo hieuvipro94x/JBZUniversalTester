@@ -104,6 +104,7 @@ public partial class ProductionSettingsPage : UserControl
     {
         _main = main;
         _vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        _vm.ResetManualLabel();
         _deferInitialLayout = deferInitialLayout;
         _installedPrinters = installedPrinters ?? (() => System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>().ToArray());
         long bamlStarted = Stopwatch.GetTimestamp();
@@ -131,7 +132,7 @@ public partial class ProductionSettingsPage : UserControl
         DataContext = _vm;
         InitializePrinterTransport();
         InitializeComboBoxItems();
-        ApplyLabelTemplatePhysicalSize(_vm.Settings.Label.TemplateType);
+        ApplyLabelTemplatePhysicalSize(_vm.ManualLabel.TemplateType);
         SyncCompatibilityFields();
         _savedSettingsSnapshot = CaptureEditableSettingsSnapshot();
         Loaded += ProductionSettingsPage_Loaded;
@@ -287,7 +288,7 @@ public partial class ProductionSettingsPage : UserControl
     {
         string templateType =
             (LabelTemplateTypeComboBox.SelectedValue as string) ??
-            _vm.Settings.Label.TemplateType;
+            _vm.ManualLabel.TemplateType;
         ApplyLabelTemplatePhysicalSize(templateType);
         UpdateBcwPanel();
     }
@@ -303,9 +304,9 @@ public partial class ProductionSettingsPage : UserControl
             _ => (90, 15)
         };
 
-        _vm.Settings.Label.TemplateType = normalized;
-        _vm.Settings.Label.WidthMm = widthMm;
-        _vm.Settings.Label.HeightMm = heightMm;
+        _vm.ManualLabel.TemplateType = normalized;
+        _vm.ManualLabel.WidthMm = widthMm;
+        _vm.ManualLabel.HeightMm = heightMm;
     }
 
     private void InitializeComboBoxItems()
@@ -389,15 +390,15 @@ public partial class ProductionSettingsPage : UserControl
             string portName = PrinterComComboBox.SelectedValue as string ?? string.Empty;
             if (_useWindowsLabelPrinter)
             {
-                _vm.Settings.Label.PrinterName = _lastWindowsPrinter = portName;
-                _vm.Settings.Label.PrinterCom = string.Empty;
+                _vm.ManualLabel.PrinterName = _lastWindowsPrinter = portName;
+                _vm.ManualLabel.PrinterCom = string.Empty;
             }
             else
             {
-                _vm.Settings.Label.PrinterCom = _lastPrinterCom = portName;
-                _vm.Settings.Label.PrinterName = string.Empty;
+                _vm.ManualLabel.PrinterCom = _lastPrinterCom = portName;
+                _vm.ManualLabel.PrinterName = string.Empty;
             }
-            _vm.Settings.Label.RawDestination = string.Empty;
+            _vm.ManualLabel.RawDestination = string.Empty;
             // Kết nối thử là side effect tức thời; file cấu hình chỉ được
             // ghi qua pipeline chung khi người dùng rời trang Cài đặt.
 
@@ -411,7 +412,7 @@ public partial class ProductionSettingsPage : UserControl
             }
 
             LabelPrinterConnectionResult result =
-                await _main.Test.ConnectLabelPrinterAsync(_vm.Settings.Label, selectionToken);
+                await _main.Test.ConnectLabelPrinterAsync(_vm.ManualLabel, selectionToken);
             if (!result.Connected &&
                 !IsReleased &&
                 generation == Volatile.Read(ref _printerConnectionGeneration))
@@ -435,12 +436,12 @@ public partial class ProductionSettingsPage : UserControl
         if (sender is Control button) button.IsEnabled = false;
         try
         {
-            if (_vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate)
+            if (_vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate)
             {
                 await EditBuiltInLabelTemplateAsync();
                 return;
             }
-            string configured = _vm.Settings.Label.TemplatePath?.Trim() ?? string.Empty;
+            string configured = _vm.ManualLabel.TemplatePath?.Trim() ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(configured))
             {
                 string path = ResolveConfiguredLabelTemplatePath();
@@ -464,9 +465,9 @@ public partial class ProductionSettingsPage : UserControl
 
     private async Task EditBuiltInLabelTemplateAsync()
     {
-        string templateType = LabelProfileResolver.NormalizeTemplateType(_vm.Settings.Label.TemplateType);
+        string templateType = LabelProfileResolver.NormalizeTemplateType(_vm.ManualLabel.TemplateType);
         string reference = BuiltInLabelTemplateStore.ReferenceFor(templateType);
-        LabelSettings labelSettings = JsonSerializer.Deserialize<LabelSettings>(JsonSerializer.Serialize(_vm.Settings.Label))!;
+        LabelSettings labelSettings = JsonSerializer.Deserialize<LabelSettings>(JsonSerializer.Serialize(_vm.ManualLabel))!;
         var templates = await Task.Run(() => (
             Default: BuiltInLabelTemplateStore.Load(reference),
             Saved: BuiltInLabelTemplateStore.LoadOverride(labelSettings, templateType)), _pageLifetime.Token);
@@ -557,11 +558,11 @@ public partial class ProductionSettingsPage : UserControl
             return;
 
         if (string.Equals(textBox.Text, defaultTemplate, StringComparison.Ordinal))
-            BuiltInLabelTemplateStore.ClearOverride(_vm.Settings.Label, templateType);
+            BuiltInLabelTemplateStore.ClearOverride(_vm.ManualLabel, templateType);
         else
-            BuiltInLabelTemplateStore.SaveOverride(_vm.Settings.Label, templateType, textBox.Text);
+            BuiltInLabelTemplateStore.SaveOverride(_vm.ManualLabel, templateType, textBox.Text);
 
-        SetSaveStatus("Đã áp dụng mẫu dùng chung. Bấm LƯU CÀI ĐẶT để hoàn tất.", error: false);
+        SetSaveStatus("Mẫu tem chỉ dùng trong phiên in tay hiện tại.", error: false);
     }
 
     private async void PreviewLabel_Click(object sender, RoutedEventArgs e)
@@ -1353,7 +1354,7 @@ public partial class ProductionSettingsPage : UserControl
     private void UpdateBcwPanel()
     {
         if (BcwSettingsPanel is null) return;
-        bool bcw = _vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate;
+        bool bcw = _vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate;
         BcwSettingsPanel.Visibility = BcwDetailsPanel.Visibility = bcw ? Visibility.Visible : Visibility.Hidden;
         SingleLotPanel.Visibility = BatchLotPanel.Visibility = bcw ? Visibility.Hidden : Visibility.Visible;
         if (bcw) _bcwSummaryTask = UpdateBcwInfoAsync();
@@ -1374,7 +1375,7 @@ public partial class ProductionSettingsPage : UserControl
             string path = ResolveLabelPrintModelPath();
             var choice = LabelPrintPartComboBox.SelectedItem as LabelPartChoice;
             var settings = new LabelSettings { TemplateType = LabelSettings.BcwTemplate,
-                BcwVehicleCode = _vm.Settings.Label.BcwVehicleCode, BcwPosition = _vm.Settings.Label.BcwPosition };
+                BcwVehicleCode = _vm.ManualLabel.BcwVehicleCode, BcwPosition = _vm.ManualLabel.BcwPosition };
             string summary = await Task.Run(() =>
             {
                 ProductModel model = LoadSelectedLabelModel(path, choice);
@@ -1409,7 +1410,7 @@ public partial class ProductionSettingsPage : UserControl
             }
             if (MessageBox.Show(HostWindow, $"BCW: {saved.Data.PartNumber}\nQR: {saved.Data.Barcode}\nGửi lại đúng tem này? Hãy kiểm tra tem tại máy in trước để tránh in trùng.",
                 "IN LẠI BCW", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            var settings = _vm.Settings.Label;
+            var settings = _vm.ManualLabel;
             var request = saved with { PrinterCom = settings.PrinterCom, PrinterName = settings.PrinterName,
                 RawDestination = settings.RawDestination, BaudRate = settings.BaudRate, WriteTimeoutMs = settings.WriteTimeoutMs };
             var result = await _main.Test.PrintSettingsLabelAsync(request, explicitBcwReprint: true);
@@ -1466,7 +1467,7 @@ public partial class ProductionSettingsPage : UserControl
             AsyncFileLogService.Current.Error($"Test label print failed: {ex}");
             if (IsReleased) return;
             ShowMessage(
-                _vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate ? ex.Message :
+                _vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate ? ex.Message :
                 "Chưa in thử được tem. Hãy rút/cắm lại cáp và chọn lại cổng COM.",
                 "IN THỬ TEM",
                 MessageBoxImage.Warning);
@@ -1479,7 +1480,7 @@ public partial class ProductionSettingsPage : UserControl
 
     private long? TryReadSinglePrintLot()
     {
-        if (_vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate) return 1;
+        if (_vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate) return 1;
         if (!long.TryParse(SinglePrintLotTextBox.Text, NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out long lot) || lot < 0)
         {
@@ -1502,23 +1503,23 @@ public partial class ProductionSettingsPage : UserControl
         int printed = 0;
         try
         {
-            bool bcwBatch = _vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate;
+            bool bcwBatch = _vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate;
             string startInput = bcwBatch ? "1" : BatchPrintStartLotTextBox.Text;
             string endInput = bcwBatch ? BcwQuantityTextBox.Text : BatchPrintEndLotTextBox.Text;
             if (!long.TryParse(
                     startInput,
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
-                    out long firstLot) || firstLot < MinimumBatchPrintLot(_vm.Settings.Label.TemplateType) ||
+                    out long firstLot) || firstLot < MinimumBatchPrintLot(_vm.ManualLabel.TemplateType) ||
                 !long.TryParse(
                     endInput,
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
-                    out long lastLot) || !IsValidBatchPrintRange(firstLot, lastLot, _vm.Settings.Label.TemplateType))
+                    out long lastLot) || !IsValidBatchPrintRange(firstLot, lastLot, _vm.ManualLabel.TemplateType))
             {
                 ShowMessage(
                     bcwBatch ? "Nhập số lượng tem BCW là số nguyên từ 1 trở lên." :
-                        $"Nhập LOT bắt đầu và kết thúc hợp lệ (từ {MinimumBatchPrintLot(_vm.Settings.Label.TemplateType)} trở lên, LOT kết thúc không nhỏ hơn LOT bắt đầu).",
+                        $"Nhập LOT bắt đầu và kết thúc hợp lệ (từ {MinimumBatchPrintLot(_vm.ManualLabel.TemplateType)} trở lên, LOT kết thúc không nhỏ hơn LOT bắt đầu).",
                     "IN HÀNG LOẠT",
                     MessageBoxImage.Warning);
                 return;
@@ -1554,7 +1555,7 @@ public partial class ProductionSettingsPage : UserControl
             await _labelPartsLoadTask;
             var partChoice = LabelPrintPartComboBox.SelectedItem as LabelPartChoice;
             LabelPrintPartComboBox.IsEnabled = false;
-            LabelSettings batchLabelSettings = JsonSerializer.Deserialize<LabelSettings>(JsonSerializer.Serialize(_vm.Settings.Label))!;
+            LabelSettings batchLabelSettings = JsonSerializer.Deserialize<LabelSettings>(JsonSerializer.Serialize(_vm.ManualLabel))!;
             ProductModel model = await Task.Run(() => LoadSelectedLabelModel(thtPath, partChoice), batchCts.Token);
             batchCts.Token.ThrowIfCancellationRequested();
 
@@ -1604,7 +1605,7 @@ public partial class ProductionSettingsPage : UserControl
         {
             AsyncFileLogService.Current.Error($"Batch label print failed: {ex}");
             ShowMessage(
-                _vm.Settings.Label.TemplateType == LabelSettings.BcwTemplate ? ex.Message :
+                _vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate ? ex.Message :
                 "Chưa in hàng loạt được. Hãy kiểm tra kết nối và cổng máy in.",
                 "IN HÀNG LOẠT",
                 MessageBoxImage.Warning);
@@ -1661,11 +1662,11 @@ public partial class ProductionSettingsPage : UserControl
         await _labelPartsLoadTask;
         var partChoice = LabelPrintPartComboBox.SelectedItem as LabelPartChoice;
         // Snapshot editor values before leaving Dispatcher; workers never read live controls/settings.
-        ApplyLabelTemplatePhysicalSize(_vm.Settings.Label.TemplateType);
+        ApplyLabelTemplatePhysicalSize(_vm.ManualLabel.TemplateType);
         string thtPath = ResolveLabelPrintModelPath();
         long lot = Math.Max(0, lotNo ?? _vm.Settings.LotNo);
         LabelSettings labelSettings = JsonSerializer.Deserialize<LabelSettings>(
-            JsonSerializer.Serialize(frozenLabelSettings ?? _vm.Settings.Label))!;
+            JsonSerializer.Serialize(frozenLabelSettings ?? _vm.ManualLabel))!;
         labelSettings.PreferSelectedTemplate = true;
         CancellationToken token = cancellationToken ?? _pageLifetime.Token;
         return await Task.Run(() => BuildSettingsLabelRequest(purpose, lot,
@@ -1709,7 +1710,7 @@ public partial class ProductionSettingsPage : UserControl
 
     private string ResolveConfiguredLabelTemplatePath()
     {
-        string configured = _vm.Settings.Label.TemplatePath?.Trim() ?? string.Empty;
+        string configured = _vm.ManualLabel.TemplatePath?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(configured))
             throw new InvalidOperationException("Template tích hợp phải được chỉnh bằng trình soạn thảo trong ứng dụng.");
 
@@ -1736,7 +1737,7 @@ public partial class ProductionSettingsPage : UserControl
             if (IsReleased || generation != Volatile.Read(ref _portRefreshGeneration))
                 return;
 
-            string savedPort = (_useWindowsLabelPrinter ? _vm.Settings.Label.PrinterName : _vm.Settings.Label.PrinterCom)?.Trim() ?? string.Empty;
+            string savedPort = (_useWindowsLabelPrinter ? _vm.ManualLabel.PrinterName : _vm.ManualLabel.PrinterCom)?.Trim() ?? string.Empty;
             string[] printerTargets = ports;
             if (_useWindowsLabelPrinter)
             {
@@ -1786,7 +1787,7 @@ public partial class ProductionSettingsPage : UserControl
             _suppressPrinterPortSelection = true;
             try
             {
-                string savedPort = (_useWindowsLabelPrinter ? _vm.Settings.Label.PrinterName : _vm.Settings.Label.PrinterCom) ?? string.Empty;
+                string savedPort = (_useWindowsLabelPrinter ? _vm.ManualLabel.PrinterName : _vm.ManualLabel.PrinterCom) ?? string.Empty;
                 PrinterComComboBox.ItemsSource = string.IsNullOrWhiteSpace(savedPort)
                     ? Array.Empty<ComPortOption>() : new[] { new ComPortOption(savedPort, savedPort) };
                 PrinterComComboBox.SelectedValue = savedPort;

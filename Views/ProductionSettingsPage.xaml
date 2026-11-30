@@ -588,7 +588,7 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
                                 <TextBlock Text="TEM" Style="{StaticResource SectionTitleStyle}"/>
-                                <Grid x:Name="LabelPrintSettingsForm" Grid.Row="1" Margin="0,6,0,0">
+                                <Grid x:Name="LabelPrintSettingsForm" ToolTip="In tay: chỉ dùng trong phiên hiện tại. Tem tự động: lưu theo mã THT cài đặt." Grid.Row="1" Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="170"/>
                                         <ColumnDefinition Width="*"/>
@@ -609,17 +609,26 @@
                                         <ComboBox x:Name="PrinterComComboBox" Grid.Column="1" Height="26" Margin="0,2,0,2" DisplayMemberPath="Display" SelectedValuePath="PortName" SelectionChanged="PrinterComComboBox_SelectionChanged"/>
                                     </Grid>
                                     <Button Grid.Column="2" Height="26" Margin="0,2,0,2" Content="QUÉT" FontSize="14" Padding="1,0" Style="{StaticResource SettingsInfoButtonStyle}" Click="RefreshPrinterPorts_Click" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
-                                    <TextBlock Grid.Row="1" Text="Loại tem" Style="{StaticResource FieldLabelStyle}"/>
-                                    <ComboBox x:Name="LabelTemplateTypeComboBox" Height="26" Grid.Row="1" Grid.Column="1" Margin="0,2,6,2" SelectedValuePath="Tag" SelectedValue="{Binding Settings.Label.TemplateType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectionChanged="LabelTemplateTypeComboBox_SelectionChanged">
+                                    <TextBlock Grid.Row="1" Text="Loại tem in tay" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="LabelTemplateTypeComboBox" Height="26" Grid.Row="1" Grid.Column="1" Margin="0,2,6,2" SelectedValuePath="Tag" SelectedValue="{Binding ManualLabel.TemplateType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectionChanged="LabelTemplateTypeComboBox_SelectionChanged">
                                         <ComboBoxItem Content="TEM_TO_KETN" Tag="TEM_TO_KETN"/>
                                         <ComboBoxItem Content="TEM_TO_SQDZ" Tag="TEM_TO_SQDZ"/>
                                         <ComboBoxItem Content="TEM_BE_SQDZ" Tag="TEM_BE_SQDZ"/>
                                         <ComboBoxItem Content="TEM_BE_QRCODE" Tag="TEM_BE_QRCODE"/>
                                         <ComboBoxItem Content="BCW" Tag="BCW"/>
                                     </ComboBox>
-                                    <CheckBox x:Name="ProductLabelEnabledCheckBox" Grid.Row="2" Grid.ColumnSpan="3"
-                                          Content="IN TEM CHO MÃ HÀNG NÀY" VerticalAlignment="Center"
+                                    <CheckBox x:Name="ProductLabelEnabledCheckBox" Grid.Row="2" FontSize="11"
+                                          Content="Tem tự động mã THT" VerticalAlignment="Center"
                                           IsChecked="{Binding PrintLabelForCurrentProduct, Mode=TwoWay}"/>
+                                    <ComboBox x:Name="ProductLabelTemplateComboBox" Grid.Row="2" Grid.Column="1" Height="26" Margin="0,2,6,2"
+                                              SelectedValuePath="Tag" SelectedValue="{Binding Settings.Label.TemplateType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              ToolTip="Loại tem tự động của mã THT cài đặt; bấm LƯU CÀI ĐẶT để lưu.">
+                                        <ComboBoxItem Content="TEM_TO_KETN" Tag="TEM_TO_KETN"/>
+                                        <ComboBoxItem Content="TEM_TO_SQDZ" Tag="TEM_TO_SQDZ"/>
+                                        <ComboBoxItem Content="TEM_BE_SQDZ" Tag="TEM_BE_SQDZ"/>
+                                        <ComboBoxItem Content="TEM_BE_QRCODE" Tag="TEM_BE_QRCODE"/>
+                                        <ComboBoxItem Content="BCW" Tag="BCW"/>
+                                    </ComboBox>
                                 </Grid>
                                 <Grid x:Name="LabelPrintActionsPanel" Grid.Row="2" Margin="0">
                                     <Grid.RowDefinitions>
@@ -721,9 +730,9 @@
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Style="{StaticResource FieldLabelStyle}" Text="Mã xe dự phòng" ToolTip="Chỉ dùng cho THT cũ chưa khai báo ECO. Có ECO/ALC thì lấy đúng dữ liệu từ dòng THT đã chọn."/>
-                                            <TextBox x:Name="BcwVehicleTextBox" Grid.Column="1" MaxLength="2" Text="{Binding Settings.Label.BcwVehicleCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="BcwInput_Changed"/>
+                                            <TextBox x:Name="BcwVehicleTextBox" Grid.Column="1" MaxLength="2" Text="{Binding ManualLabel.BcwVehicleCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="BcwInput_Changed"/>
                                             <TextBlock Grid.Column="2" Text="RH / LH" Margin="8,0,0,0"/>
-                                            <ComboBox Grid.Column="3" SelectedValuePath="Tag" SelectedValue="{Binding Settings.Label.BcwPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectionChanged="BcwPosition_Changed">
+                                            <ComboBox Grid.Column="3" SelectedValuePath="Tag" SelectedValue="{Binding ManualLabel.BcwPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" SelectionChanged="BcwPosition_Changed">
                                                 <ComboBoxItem Content="LH" Tag="LH"/>
                                                 <ComboBoxItem Content="RH" Tag="RH"/>
                                             </ComboBox>

@@ -75,6 +75,10 @@ public sealed class ProductionSettingsViewModel : ObservableObject
     private ProductionSettings _configurationBaseline;
     private static ProductionSettings CloneSettings(ProductionSettings settings) =>
         JsonSerializer.Deserialize<ProductionSettings>(JsonSerializer.SerializeToUtf8Bytes(settings))!;
+    // Print-only session: never serialized into production configuration.
+    public LabelSettings ManualLabel { get; private set; } = new();
+    public void ResetManualLabel() => ManualLabel = JsonSerializer.Deserialize<LabelSettings>(
+        JsonSerializer.SerializeToUtf8Bytes(Settings.Label))!;
     public bool IsEditingRuntimeModel => _configurationModel is null ||
         (!string.IsNullOrWhiteSpace(_test?.CurrentModelPath) &&
          string.Equals(Path.GetFullPath(_modelPath), Path.GetFullPath(_test.CurrentModelPath), StringComparison.OrdinalIgnoreCase));
@@ -303,6 +307,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         Settings.LotNoDate = productLot.LotNoDate;
         ProductionConfigService.ApplyProductLabelTemplate(Settings, _lotProductKey);
         _printLabelForCurrentProduct = ProductionConfigService.IsProductLabelPrintingEnabled(Settings, _lotProductKey);
+        ResetManualLabel();
         if (configurationModel is null && !string.IsNullOrWhiteSpace(_modelPath))
             Settings.LastThtPath = _modelPath;
         Settings.ManualModeEnabled = false;

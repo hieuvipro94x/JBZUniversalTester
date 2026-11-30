@@ -174,23 +174,25 @@ internal static partial class Program
                 async Task Settle() { for (int i = 0; i < 100; i++) { await Task.Delay(10); if (target.Items.Count == 2 && (string?)mode.SelectedValue == "WINDOWS") return; } throw new TimeoutException("Printer enumeration"); }
                 mode.SelectedValue = "WINDOWS";
                 await Settle();
-                Assert(settings.Label.PrinterCom == "" && target.Items.Count == 2 && enumerateThread != uiThread && saves == 0,
+                Assert(vm.ManualLabel.PrinterCom == "" && target.Items.Count == 2 && enumerateThread != uiThread && saves == 0,
                     "In qua USB asynchronously loads only installed Windows queues without autosaving");
                 target.SelectedValue = "Intermec PC43t (203 dpi)";
-                Assert(settings.Label.PrinterName == "Intermec PC43t (203 dpi)" && settings.Label.PrinterCom == "",
-                    "Selecting USB persists an exclusive Windows printer target in the editor");
+                Assert(vm.ManualLabel.PrinterName == "Intermec PC43t (203 dpi)" && vm.ManualLabel.PrinterCom == "",
+                    "Selecting USB changes only the manual printer target");
                 await vm.SaveAsync();
                 var loaded = ProductionConfigService.LoadSavedSettings(cfg);
-                Assert(loaded.Label.PrinterName == settings.Label.PrinterName && loaded.Label.PrinterCom == "" && saves == 1,
-                    "Explicit Save and CFG reload preserve the Windows printer selection");
+                Assert(loaded.Label.PrinterName == "" && loaded.Label.PrinterCom == "COM999" && saves == 1,
+                    "Explicit Save preserves configuration and excludes the manual Windows printer selection");
                 mode.SelectedValue = "COM";
                 await ((Task)typeof(ProductionSettingsPage).GetMethod("RefreshPortsAsync", flags)!.Invoke(page, null)!);
-                Assert(settings.Label.PrinterName == "" && settings.Label.PrinterCom == "COM999" && (string?)target.SelectedValue == "COM999",
+                Assert(vm.ManualLabel.PrinterName == "" && vm.ManualLabel.PrinterCom == "COM999" && (string?)target.SelectedValue == "COM999",
                     "In qua COM restores its own port list without mixing Windows queue names");
                 mode.SelectedValue = "WINDOWS";
                 await Settle();
                 Assert((string?)target.SelectedValue == "Intermec PC43t (203 dpi)", "Switching transport restores that editor's previous queue selection");
                 page.ReleasePageResources();
+                loaded.Label.PrinterCom = "";
+                loaded.Label.PrinterName = "Intermec PC43t (203 dpi)";
                 var missingVm = new ProductionSettingsViewModel(initialSettings: loaded, saveSettings: _ => throw new Exception("No autosave"));
                 var missingPage = new ProductionSettingsPage(null, missingVm, deferInitialLayout: true, installedPrinters: () => []);
                 await missingPage.PrepareForDisplayAsync();

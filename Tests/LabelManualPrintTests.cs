@@ -6,6 +6,40 @@ namespace JBZUniversalTester.SelfTests;
 
 internal static partial class Program
 {
+    private static void TestManualLabelSettingsIsolation()
+    {
+        OnSettingsDispatcher(async () =>
+        {
+            ProductionSettings? saved = null;
+            var vm = new JBZUniversalTester.ViewModels.ProductionSettingsViewModel(
+                initialSettings: new ProductionSettings { MasterFaultRequiredCount = 0 },
+                saveSettings: snapshot => saved = snapshot);
+            var page = new ProductionSettingsPage(null, vm);
+            try
+            {
+                string configBefore = System.Text.Json.JsonSerializer.Serialize(vm.Settings);
+                var picker = (System.Windows.Controls.ComboBox)page.FindName("LabelTemplateTypeComboBox");
+                picker.SelectedValue = LabelSettings.BcwTemplate;
+                vm.ManualLabel.PrinterCom = "COM999";
+                vm.ManualLabel.BcwVehicleCode = "ZZ";
+                JBZUniversalTester.Services.BuiltInLabelTemplateStore.SaveOverride(vm.ManualLabel, LabelSettings.BcwTemplate, JBZUniversalTester.Services.BuiltInLabelTemplateStore.Load(JBZUniversalTester.Services.BuiltInLabelTemplateStore.ReferenceFor(LabelSettings.BcwTemplate)));
+                Assert(vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate &&
+                       System.Text.Json.JsonSerializer.Serialize(vm.Settings) == configBefore,
+                    "Manual template/transport/BCW/override edits leave configuration unchanged");
+                int closed = 0;
+                page.RequestClose += (_, _) => closed++;
+                await page.TryLeaveAsync();
+                Assert(closed == 1 && saved is null, "Back from manual printing closes without confirmation or saving");
+                vm.Settings.DeviceName = "OTHER-CONFIG-EDIT";
+                await vm.SaveAsync();
+                Assert(saved is not null && saved.Label.PrinterCom != "COM999" &&
+                       saved.Label.BcwVehicleCode != "ZZ" && saved.Label.TemplateType != LabelSettings.BcwTemplate,
+                    "Saving another configuration group never persists the manual print session");
+            }
+            finally { page.ReleasePageResources(); }
+        });
+    }
+
     private static void TestSmallQrManualPrintStart()
     {
         var minimum = typeof(ProductionSettingsPage).GetMethod("MinimumBatchPrintLot",
