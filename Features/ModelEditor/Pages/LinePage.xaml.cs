@@ -341,7 +341,10 @@ public partial class LinePage : UserControl
                     if (e.PropertyName is nameof(LineRow.Io) or nameof(LineRow.Line) or nameof(LineRow.Add))
                         RefreshConnectionIndicators();
                     if (e.PropertyName == nameof(LineRow.Line))
+                    {
                         ApplyAutomaticColors(row, true);
+                        ApplyAutomaticThickness(row, true);
+                    }
 
                     Changed?.Invoke(this, EventArgs.Empty);
                     if (e.PropertyName is nameof(LineRow.Io) or nameof(LineRow.Line) or nameof(LineRow.Add))
@@ -435,6 +438,13 @@ public partial class LinePage : UserControl
 
     private void Grid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {
+        if (!_loading && e.EditAction == DataGridEditAction.Commit &&
+            e.Column == Grid.Columns[5] && e.Row.Item is LineRow thicknessRow)
+        {
+            if (e.EditingElement is TextBox textBox)
+                textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            ApplyAutomaticThickness(thicknessRow, false);
+        }
         // The color editor is now transient. Commit its normalized value before
         // DataGrid removes the template (including keyboard/tab navigation).
         if (!_loading && e.EditAction == DataGridEditAction.Commit &&
@@ -535,6 +545,24 @@ public partial class LinePage : UserControl
         }
         Changed?.Invoke(this, EventArgs.Empty);
         ConnectionsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplyAutomaticThickness(LineRow changedRow, bool lineChanged)
+    {
+        if (_loading || _applyingAutomaticColors) return;
+        _applyingAutomaticColors = true;
+        try
+        {
+            // Reuse the same wire-name matching and connector priority as colors.
+            var pins = Rows.Select(row => new Pin
+            {
+                Io = row.Io, Connector = row.Connector, Line = row.Line,
+                Color = row.Thickness
+            }).ToList();
+            ModelLogic.ApplyAutomaticWireColors(pins, Rows.IndexOf(changedRow), lineChanged);
+            for (int i = 0; i < Rows.Count; i++) Rows[i].Thickness = pins[i].Color;
+        }
+        finally { _applyingAutomaticColors = false; }
     }
 
     private void ApplyAutomaticColors(LineRow changedRow, bool lineChanged)

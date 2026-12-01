@@ -13,6 +13,27 @@ internal static partial class Program
     {
         OnSettingsDispatcher(async () =>
         {
+            var thicknessPage = new LinePage();
+            thicknessPage.LoadData(new[]
+            {
+                new Pin { Io = 1, Connector = "1", Line = "WIRE" },
+                new Pin { Io = 2, Connector = "2", Line = " wire " },
+                new Pin { Io = 3, Connector = "3", Line = "WIRE", Thickness = "0.75" },
+                new Pin { Io = 4, Connector = "4", Line = "OTHER" }
+            });
+            var thicknessGrid = (DataGrid)thicknessPage.FindName("Grid");
+            thicknessPage.Rows[0].Thickness = "0.35";
+            Assert(thicknessPage.Rows[1].Thickness == "", "Do not copy partially typed thickness");
+            typeof(LinePage).GetMethod("Grid_CellEditEnding", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(thicknessPage, [thicknessGrid, new DataGridCellEditEndingEventArgs(
+                    thicknessGrid.Columns[5], new DataGridRow { Item = thicknessPage.Rows[0] },
+                    new TextBox { Text = "0.35" }, DataGridEditAction.Commit)]);
+            Assert(thicknessPage.Rows[1].Thickness == "0.35" && thicknessPage.Rows[2].Thickness == "0.75" &&
+                   thicknessPage.Rows[3].Thickness == "", "Thickness fills only empty matching wire names and preserves existing values");
+            thicknessPage.Rows[3].Line = "WIRE";
+            Assert(thicknessPage.Rows[3].Thickness == "0.35", "Renamed wire inherits matching thickness");
+            Assert(thicknessPage.ReadData()[1].Thickness == "0.35", "Auto-filled thickness is included when saving");
+
             var pins = Enumerable.Range(1, 640).Select(io => new Pin
             {
                 Io = io, Connector = ((io - 1) / 32 + 1).ToString(), PinNo = (io - 1) % 32 + 1,

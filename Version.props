@@ -15,15 +15,15 @@
       VersionFileTag  12_10_2 -> next release
   -->
   <PropertyGroup>
-    <VersionPrefix>2026.09.481</VersionPrefix>
-    <Version>2026.09.481</Version>
-    <AssemblyVersion>2026.09.481.0</AssemblyVersion>
-    <FileVersion>2026.09.481.0</FileVersion>
-    <InformationalVersion>2026.09.481</InformationalVersion>
+    <VersionPrefix>2026.09.482</VersionPrefix>
+    <Version>2026.09.482</Version>
+    <AssemblyVersion>2026.09.482.0</AssemblyVersion>
+    <FileVersion>2026.09.482.0</FileVersion>
+    <InformationalVersion>2026.09.482</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <VersionFileTag>2026_09_481</VersionFileTag>
+    <VersionFileTag>2026_09_482</VersionFileTag>
     <Product>JBZUniversalTester</Product>
-    <AssemblyTitle>JBZUniversalTester V2026.09.481</AssemblyTitle>
+    <AssemblyTitle>JBZUniversalTester V2026.09.482</AssemblyTitle>
     <Description>JBZ Universal Tester - Production Harness Tester</Description>
     <Company>JBZ</Company>
     <Copyright>Copyright JBZ 2026</Copyright>
