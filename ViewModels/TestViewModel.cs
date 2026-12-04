@@ -11566,7 +11566,13 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
                                 IsRuntimeContext(RuntimeMode.Production, generation))
                                 UpdateProductionResistanceRows([result]);
                         },
-                        ct, deferSuccessfulRecovery: true);
+                        ct, deferSuccessfulRecovery: true,
+                        publishProductionChannel: async () =>
+                        {
+                            if (Application.Current?.Dispatcher is { } dispatcher)
+                                await dispatcher.InvokeAsync(() => { },
+                                    System.Windows.Threading.DispatcherPriority.Background, ct);
+                        });
 
                 ct.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(_model, cycleModel) || !IsRuntimeContext(RuntimeMode.Production, generation))
@@ -11576,20 +11582,22 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
                 _ = PersistActiveCycleStageAsync("RESISTANCE_COMPLETED");
 
                 AddLog(
-                    $"Hoàn thành {Resistance.Count}/{configuredResistanceSteps.Count} " +
+                    $"Hoàn thành {results.Count}/{configuredResistanceSteps.Count} " +
                     "phép đo điện trở.");
 
-                if (Resistance.Count != configuredResistanceSteps.Count ||
+                if (results.Count != configuredResistanceSteps.Count ||
                     Resistance.Any(x => !x.Passed))
                 {
                     _cycleActive = false;
                     SetProductionPhase(ProductionPhase.WaitingFaultConfirmation);
+                    FaultDetail[] resistanceFaults = results.Where(item => !item.Passed)
+                        .Select(CreateResistanceFaultDetail).ToArray();
                     bool committed = await RecordCompletedProductAsync(
                         false,
                         FaultTypeCatalog.DisplayName(ProductFaultType.ResistanceOutOfRange),
                         cycleModel,
                         generation,
-                        ct);
+                        ct, resistanceFaults);
                     if (!committed)
                     {
                         Interlocked.Exchange(ref _postContinuityStarted, 0);
@@ -11608,11 +11616,6 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
                     State = FaultDisplayFormatter.OperatorInstruction(ProductFaultType.ResistanceOutOfRange);
                     RaiseTestStatistics();
                     AddLog("Điện trở không đạt. Không chạy relay PASS.");
-
-                    FaultDetail[] resistanceFaults = Resistance
-                        .Where(item => !item.Passed)
-                        .Select(CreateResistanceFaultDetail)
-                        .ToArray();
 
                     if (!_productionSettings.WiringFaultConfirmationEnabled)
                     {

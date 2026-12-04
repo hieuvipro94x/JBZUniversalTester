@@ -584,6 +584,7 @@ internal static partial class Program
         if (args is ["--test-resistance-trace-timing"])
         {
             TestResistanceTraceTiming();
+            TestProductionResistanceChannelStability();
             TestD2xxNativeIoResponsiveness();
             TestProductionResistancePassPresentation();
             Console.WriteLine("PASS: Original resistance recovery timing, UI independence and PASS synchronization");
@@ -901,6 +902,7 @@ internal static partial class Program
             ("Master first SOURCE connection updates installation presentation", TestMasterFirstConnectionPresentation),
             ("Good Master shows live resistance measurement and per-channel PASS", TestMasterLiveResistancePresentation),
             ("Resistance recovery matches original trace without UI scheduling waits", TestResistanceTraceTiming),
+            ("Production resistance waits for stable readings and presents before selecting the next channel", TestProductionResistanceChannelStability),
             ("Production resistance recovery waits for full removal after immediate PASS relays", TestDeferredResistanceRecovery),
             ("Leak run finishes after unplug and final NG commits one failed product", TestLeakRunCompletionAndProductFailure),
             ("Equipment errors permit Main only after physical full removal", TestEquipmentErrorReturnToMain),

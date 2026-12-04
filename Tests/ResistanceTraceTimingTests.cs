@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using JBZUniversalTester.Services;
+using JBZUniversalTester.Models;
 
 namespace JBZUniversalTester.SelfTests;
 
@@ -70,4 +71,61 @@ internal static partial class Program
         catch (OperationCanceledException) { cancelled = true; }
         Assert(cancelled && attempted == 0, "A cancelled recovery cannot send a new command");
     }
+    private static void TestProductionResistanceChannelStability()
+    {
+        OnSettingsDispatcher(async () =>
+        {
+            var settings = new AppSettings();
+            settings.Keysight.SettleDelayMs = 0;
+            settings.Test.ResistanceMinimumSettleMs = 0;
+            settings.Test.ResistanceSampleIntervalMs = 10;
+            settings.Test.ResistanceStableSampleCount = 2; // Existing station setting.
+            ResistanceStep[] steps = [new("R1", 1, 90, 110, "", ""),
+                new("R2", 2, 90, 110, "", "")];
+            var board = new FakeBoard();
+            var visa = new FakeKeysightVisaService(true, 100);
+            foreach (double value in new[] { 100d, 100d, 135d, 100d, 100d, 100d })
+                visa.Measurements.Enqueue(value);
+
+            using var engine = new TestEngine(board, visa, settings, new ProductionSettings());
+            var published = new List<ResistanceResult>();
+            var displayedFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var continueAfterDisplay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<List<ResistanceResult>> run = engine.MeasureResistanceStepsAsync(steps, result =>
+            {
+                if (result.MeasurementStatus != "ĐANG ĐO")
+                    published.Add(result);
+            }, publishProductionChannel: async () =>
+            {
+                if (published.Count != 1) return;
+                displayedFirst.TrySetResult();
+                await continueAfterDisplay.Task;
+            });
+            try
+            {
+                await displayedFirst.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert(published[0] is { Channel: 1, IsStable: true, SampleCount: 6, ValueOhm: 100 } &&
+                       board.ResistanceSteps.Count == 1,
+                    "CH1 rejects the brief two-sample plateau and waits for presentation before routing CH2");
+            }
+            finally { continueAfterDisplay.TrySetResult(); }
+            var results = await run;
+            Assert(results.Count == 2 && results[1] is { Channel: 2, IsStable: true, SampleCount: 3 },
+                "CH2 obtains its own three stable readings");
+
+            var unstableBoard = new FakeBoard();
+            var unstableVisa = new FakeKeysightVisaService(true, 100);
+            settings.Test.ResistanceSampleIntervalMs = 50;
+            settings.Test.ResistanceStabilityTimeoutMs = 100;
+            for (int i = 0; i < 100; i++)
+                unstableVisa.Measurements.Enqueue(i % 2 == 0 ? 100 : 135);
+            using var unstableEngine = new TestEngine(unstableBoard, unstableVisa, settings, new ProductionSettings());
+            var timedOut = await unstableEngine.MeasureResistanceStepsAsync(steps,
+                publishProductionChannel: () => Task.CompletedTask);
+            Assert(timedOut.Count == 1 && timedOut[0] is { IsStable: false, ValueOhm: null, MeasurementStatus: "UNSTABLE" } &&
+                   unstableBoard.ResistanceSteps.Count == 1 && unstableBoard.ReleaseResistanceRouteCount == 1,
+                "An unstable CH1 leaves CH2 unmeasured and releases the measurement route");
+        });
+    }
+
 }

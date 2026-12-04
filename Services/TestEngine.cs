@@ -3619,7 +3619,8 @@ public sealed class TestEngine : IDisposable
     public async Task<List<ResistanceResult>> MeasureResistanceAsync(
         Action<ResistanceResult>? onChannelUpdated,
         CancellationToken ct = default,
-        bool deferSuccessfulRecovery = false)
+        bool deferSuccessfulRecovery = false,
+        Func<Task>? publishProductionChannel = null)
     {
         ProductModel? model = _model;
         if (model is null)
@@ -3640,14 +3641,15 @@ public sealed class TestEngine : IDisposable
         }
 
         List<ResistanceStep> enabledSteps = ResistanceMeasurementPlan.BuildEnabledSteps(_production);
-        return await MeasureResistanceStepsAsync(enabledSteps, onChannelUpdated, ct, deferSuccessfulRecovery);
+        return await MeasureResistanceStepsAsync(enabledSteps, onChannelUpdated, ct, deferSuccessfulRecovery, publishProductionChannel);
     }
 
     public async Task<List<ResistanceResult>> MeasureResistanceStepsAsync(
         IReadOnlyList<ResistanceStep> steps,
         Action<ResistanceResult>? onChannelUpdated = null,
         CancellationToken ct = default,
-        bool deferSuccessfulRecovery = false)
+        bool deferSuccessfulRecovery = false,
+        Func<Task>? publishProductionChannel = null)
     {
         ArgumentNullException.ThrowIfNull(steps);
         if (HasDeferredResistanceRecovery)
@@ -3698,9 +3700,16 @@ public sealed class TestEngine : IDisposable
                 };
                 onChannelUpdated?.Invoke(measuring);
 
-                ResistanceResult result = await MeasureChannelStableAsync(step, ct);
+                ResistanceResult result = await MeasureChannelStableAsync(step, publishProductionChannel is not null, ct);
                 results.Add(result);
                 onChannelUpdated?.Invoke(result);
+                if (publishProductionChannel is not null)
+                {
+                    await publishProductionChannel();
+                    ct.ThrowIfCancellationRequested();
+                    if (!result.IsStable)
+                        break;
+                }
             }
             measurementCompleted = true;
         }
@@ -3735,6 +3744,7 @@ public sealed class TestEngine : IDisposable
 
     private async Task<ResistanceResult> MeasureChannelStableAsync(
         ResistanceStep step,
+        bool production,
         CancellationToken ct)
     {
         int minimumSettleMs = Math.Max(
@@ -3749,10 +3759,10 @@ public sealed class TestEngine : IDisposable
         AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} minimum settle complete");
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        int requiredSamples = Math.Max(2, _settings.Test.ResistanceStableSampleCount);
+        int requiredSamples = Math.Max(production ? 3 : 2, _settings.Test.ResistanceStableSampleCount);
         int timeoutMs = Math.Clamp(
             _settings.Test.ResistanceStabilityTimeoutMs,
-            100,
+            production ? 3000 : 100,
             120_000);
         int intervalMs = Math.Max(0, _settings.Test.ResistanceSampleIntervalMs);
         var numericWindow = new Queue<double>(requiredSamples);
@@ -3811,7 +3821,7 @@ public sealed class TestEngine : IDisposable
                 await Task.Delay(intervalMs, ct);
         }
 
-        if (!stable && consecutiveOpen > 0)
+        if (!production && !stable && consecutiveOpen > 0)
         {
             // Bounded timeout is authoritative: an OPEN that never recovered
             // during the whole channel window is a real final OPEN failure.
