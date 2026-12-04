@@ -3700,15 +3700,16 @@ public sealed class TestEngine : IDisposable
                 };
                 onChannelUpdated?.Invoke(measuring);
 
-                ResistanceResult result = await MeasureChannelStableAsync(step, publishProductionChannel is not null, ct);
+                ResistanceResult result = publishProductionChannel is null
+                    ? await MeasureChannelStableAsync(step, ct)
+                    : await MeasureProductionChannelOnceAsync(step, ct);
                 results.Add(result);
                 onChannelUpdated?.Invoke(result);
                 if (publishProductionChannel is not null)
                 {
                     await publishProductionChannel();
                     ct.ThrowIfCancellationRequested();
-                    if (!result.IsStable)
-                        break;
+                    AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} RESULT_PRESENTATION_COMPLETE");
                 }
             }
             measurementCompleted = true;
@@ -3742,16 +3743,49 @@ public sealed class TestEngine : IDisposable
         finally { _resistanceRecoveryGate.Release(); }
     }
 
-    private async Task<ResistanceResult> MeasureChannelStableAsync(
-        ResistanceStep step,
-        bool production,
-        CancellationToken ct)
+    private int ConfiguredResistanceSettleMs => Math.Max(0, Math.Max(
+        _settings.Keysight.SettleDelayMs,
+        Math.Max(_production.ResistanceDelayMs, _settings.Test.ResistanceMinimumSettleMs)));
+
+    private async Task<ResistanceResult> MeasureProductionChannelOnceAsync(ResistanceStep step, CancellationToken ct)
     {
-        int minimumSettleMs = Math.Max(
-            Math.Max(0, _settings.Keysight.SettleDelayMs),
-            Math.Max(
-                Math.Max(0, _production.ResistanceDelayMs),
-                Math.Max(0, _settings.Test.ResistanceMinimumSettleMs)));
+        int settleMs = Math.Max(1000, ConfiguredResistanceSettleMs);
+        AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} SETTLE_BEGIN ms={settleMs}");
+        await Task.Delay(settleMs, ct);
+        AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} KEYSIGHT_READ_BEGIN");
+
+        var readTimer = System.Diagnostics.Stopwatch.StartNew();
+        double sample = await ReadResistanceAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        long readMs = readTimer.ElapsedMilliseconds;
+        bool open = IsOpenResistance(sample);
+        bool passed = !open && sample >= step.MinOhm && sample <= step.MaxOhm;
+        ResistanceResult result = BuildResistanceResult(step, open ? null : sample, open,
+            true, passed ? "PASS" : "FAIL", 1, readMs);
+        AsyncFileLogService.Current.Test(
+            $"[AUTO-R] CH{step.Channel} KEYSIGHT_READ_END samples=1 read_ms={readMs} settle_ms={settleMs}");
+        LogResistanceDiagnostic(result);
+        return result;
+    }
+
+    private async Task<double> ReadResistanceAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await Task.Run(() => _visa.MeasureResistance(_settings.Keysight.Command), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new KeysightEquipmentException("Không đọc được kết quả đo Keysight.", ex);
+        }
+    }
+
+    private bool IsOpenResistance(double sample) =>
+        !double.IsFinite(sample) || Math.Abs(sample) >= _settings.Test.ResistanceOpenThreshold;
+
+    private async Task<ResistanceResult> MeasureChannelStableAsync(ResistanceStep step, CancellationToken ct)
+    {
+        int minimumSettleMs = ConfiguredResistanceSettleMs;
         AsyncFileLogService.Current.Test(
             $"[AUTO-R] CH{step.Channel} minimum settle start ms={minimumSettleMs}");
         if (minimumSettleMs > 0)
@@ -3759,10 +3793,10 @@ public sealed class TestEngine : IDisposable
         AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} minimum settle complete");
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        int requiredSamples = Math.Max(production ? 3 : 2, _settings.Test.ResistanceStableSampleCount);
+        int requiredSamples = Math.Max(2, _settings.Test.ResistanceStableSampleCount);
         int timeoutMs = Math.Clamp(
             _settings.Test.ResistanceStabilityTimeoutMs,
-            production ? 3000 : 100,
+            100,
             120_000);
         int intervalMs = Math.Max(0, _settings.Test.ResistanceSampleIntervalMs);
         var numericWindow = new Queue<double>(requiredSamples);
@@ -3775,19 +3809,9 @@ public sealed class TestEngine : IDisposable
         while (!stable && stopwatch.ElapsedMilliseconds < timeoutMs)
         {
             ct.ThrowIfCancellationRequested();
-            double sample;
-            try
-            {
-                sample = await Task.Run(
-                    () => _visa.MeasureResistance(_settings.Keysight.Command), ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                throw new KeysightEquipmentException("Không đọc được kết quả đo Keysight.", ex);
-            }
+            double sample = await ReadResistanceAsync(ct);
             sampleCount++;
-            bool open = !double.IsFinite(sample) ||
-                        Math.Abs(sample) >= _settings.Test.ResistanceOpenThreshold;
+            bool open = IsOpenResistance(sample);
             AsyncFileLogService.Current.Test(open
                 ? $"[AUTO-R] CH{step.Channel} sample#{sampleCount}=OPEN"
                 : $"[AUTO-R] CH{step.Channel} sample#{sampleCount}={sample:0.###}");
@@ -3821,7 +3845,7 @@ public sealed class TestEngine : IDisposable
                 await Task.Delay(intervalMs, ct);
         }
 
-        if (!production && !stable && consecutiveOpen > 0)
+        if (!stable && consecutiveOpen > 0)
         {
             // Bounded timeout is authoritative: an OPEN that never recovered
             // during the whole channel window is a real final OPEN failure.
