@@ -63,6 +63,9 @@ public sealed partial class ThtModelParser
     public ProductModel Load(string path)
         => LoadAll(path).First();
 
+    internal static ProductModel PreviewPart(string path, string modelText, int partIndex) =>
+        BuildProductModel(path, ParseModelText(modelText), string.Empty, partIndex);
+
     public IReadOnlyList<ProductModel> LoadAll(string path)
     {
         ValidatePath(path);

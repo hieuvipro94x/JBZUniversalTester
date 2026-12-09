@@ -8,13 +8,19 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
             <Button x:Name="InsertRowButton" Style="{StaticResource ActionButton}" Content="THÊM DÒNG SAU DÒNG CHỌN" Padding="12,5" Margin="0,0,8,0" Click="InsertRow_Click"/>
             <Button x:Name="DeleteRowButton" Style="{StaticResource ActionButton}" Content="XÓA DÒNG ĐANG CHỌN" Padding="12,5" Click="DeleteRow_Click"/>
         </StackPanel>
-        <DockPanel Grid.Row="1" Margin="0,0,0,8" LastChildFill="True">
+        <StackPanel Grid.Row="1" x:Name="PartPreviewPanel" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
+            <TextBlock x:Name="PartOptionText" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0"/>
+            <CheckBox x:Name="ShowAllPins" Content="Hiện tất cả dòng" VerticalAlignment="Center"
+                      Checked="ShowAllPins_Changed" Unchecked="ShowAllPins_Changed"/>
+        </StackPanel>
+        <DockPanel Grid.Row="2" Margin="0,0,0,8" LastChildFill="True">
             <TextBlock DockPanel.Dock="Left" Text="TÌM DÂY / IO" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center"/>
             <Button x:Name="FindWireButton" DockPanel.Dock="Right" Style="{StaticResource ActionButton}"
                     Content="TÌM TIẾP" Margin="8,0,0,0" Click="FindWire_Click"/>
@@ -27,7 +33,7 @@
                      ToolTip="Gõ tên dây hoặc số IO (12 hoặc IO12) để tự tìm. CN12: Connector; PN3: Pin. Enter: tìm tiếp; Esc: xóa tìm."
                      TextChanged="WireSearch_TextChanged" PreviewKeyDown="WireSearch_KeyDown"/>
         </DockPanel>
-        <DataGrid x:Name="Grid" Grid.Row="2"
+        <DataGrid x:Name="Grid" Grid.Row="3"
             Style="{StaticResource GridStyle}"
             ItemsSource="{Binding Rows, RelativeSource={RelativeSource AncestorType=UserControl}}"
             HorizontalScrollBarVisibility="Auto"
@@ -107,7 +113,15 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn x:Name="WireOptionColumn" Header="OPTION DÂY" Binding="{Binding WireOption, UpdateSourceTrigger=PropertyChanged}" Width="105"/>
+                <DataGridTextColumn x:Name="ConnectedIoColumn" Header="IO KẾT NỐI" Binding="{Binding ConnectedIos}" IsReadOnly="True" Width="112" Visibility="Collapsed"/>
+                <DataGridTemplateColumn x:Name="WireOptionColumn" Header="OPTION DÂY" Width="105">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate><TextBlock Text="{Binding WireOptionDisplay}" VerticalAlignment="Center" Padding="3,0"/></DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                    <DataGridTemplateColumn.CellEditingTemplate>
+                        <DataTemplate><TextBox Text="{Binding WireOption, UpdateSourceTrigger=PropertyChanged}" Padding="3,0"/></DataTemplate>
+                    </DataGridTemplateColumn.CellEditingTemplate>
+                </DataGridTemplateColumn>
             </DataGrid.Columns>
         </DataGrid>
     </Grid>

@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using JBZUniversalTester.ModelEditor.Helpers;
 using JBZUniversalTester.ModelEditor.Models;
 using JBZUniversalTester.ModelEditor.Services;
+using JBZUniversalTester.Services;
 
 namespace JBZUniversalTester.ModelEditor.Pages;
 
@@ -15,6 +17,7 @@ public sealed class LineRow : ObservableObject
     private int _pinNo;
     private string _line = "", _add = "", _thickness = "", _color = "";
     private string _wireOption = "";
+    private string _partWireOption = "", _connectedIos = "";
     private bool _isWireUnconnected;
     private IReadOnlyDictionary<string, WireColor> _map =
         new Dictionary<string, WireColor>(StringComparer.Ordinal);
@@ -27,7 +30,20 @@ public sealed class LineRow : ObservableObject
     public string Line { get => _line; set => SetField(ref _line, value); }
     public string Add { get => _add; set => SetField(ref _add, value); }
     public string Thickness { get => _thickness; set => SetField(ref _thickness, value); }
-    public string WireOption { get => _wireOption; set => SetField(ref _wireOption, value); }
+    public string WireOption
+    {
+        get => _wireOption;
+        set { if (SetField(ref _wireOption, value)) Raise(nameof(WireOptionDisplay)); }
+    }
+    public string WireOptionDisplay => string.IsNullOrWhiteSpace(WireOption) ? _partWireOption : WireOption;
+    public string ConnectedIos { get => _connectedIos; private set => SetField(ref _connectedIos, value); }
+
+    internal void SetPartConnection(string option, string connectedIos)
+    {
+        _partWireOption = option;
+        ConnectedIos = connectedIos;
+        Raise(nameof(WireOptionDisplay));
+    }
     public string Color
     {
         get => _color;
@@ -120,6 +136,8 @@ public partial class LinePage : UserControl
 
     private Dictionary<string, WireColor> _map = new(StringComparer.Ordinal);
     private bool _loading, _applyingAutomaticColors;
+    private HashSet<LineRow>? _partRows;
+    private HashSet<LineRow>? VisiblePartRows => ShowAllPins.IsChecked == true ? null : _partRows;
     private LineRow? _selectedRow;
     private string _lastSearchQuery = "";
     private readonly System.Windows.Threading.DispatcherTimer _wireSearchTimer = new(
@@ -176,7 +194,9 @@ public partial class LinePage : UserControl
         if (query.Length == 0) { WireSearchStatus.Text = "Nhập từ khóa"; return; }
         if (!Grid.CommitEdit(DataGridEditingUnit.Cell, true) || !Grid.CommitEdit(DataGridEditingUnit.Row, true))
         { WireSearchStatus.Text = "Kiểm tra ô đang sửa"; return; }
-        var matches = Rows.Where(row => MatchesWireSearch(row, query)).ToList();
+        var visibleRows = VisiblePartRows;
+        var matches = Rows.Where(row => (visibleRows is null || visibleRows.Contains(row)) &&
+            MatchesWireSearch(row, query)).ToList();
         if (matches.Count == 0) { WireSearchStatus.Text = "Không tìm thấy"; _lastSearchQuery = query; return; }
         int current = advance && string.Equals(query, _lastSearchQuery, StringComparison.OrdinalIgnoreCase) && _selectedRow is not null
             ? matches.IndexOf(_selectedRow) : -1;
@@ -379,6 +399,102 @@ public partial class LinePage : UserControl
             _loading = false;
         }
         if (!string.IsNullOrWhiteSpace(WireSearchBox.Text)) _wireSearchTimer.Start();
+    }
+
+    public void LoadPart(ModelDocument document)
+    {
+        _partRows = null;
+        ApplyPartFilter();
+        LoadData(document.Pins);
+        foreach (LineRow row in Rows)
+            row.SetPartConnection("", "");
+
+        bool useOptions = ThtFileService.ProductRowsForSave(document).Any(row => !string.IsNullOrWhiteSpace(row[5]));
+        PartPreviewPanel.Visibility = ConnectedIoColumn.Visibility = useOptions ? Visibility.Visible : Visibility.Collapsed;
+        if (!useOptions) return;
+
+        string option = document.Base.EoNo.Trim();
+        string optionLabel = option.Length == 0 ? "TRỐNG" : option;
+        string partLabel = $"OPTION ĐANG CHỌN · {optionLabel}";
+        PartOptionText.Text = partLabel;
+        ShowAllPins.IsChecked = false;
+
+        try
+        {
+            var model = ThtModelParser.PreviewPart(document.SourcePath ?? "Model.tht",
+                ThtFileService.ModelToThtText(document.Clone()), document.SelectedPartIndex);
+            var byIo = Rows.ToLookup(row => row.Io);
+            var optionConnectors = document.Connectors.Where(connector => !string.IsNullOrWhiteSpace(connector.Option))
+                .Select(connector => connector.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var connections = new Dictionary<LineRow, (HashSet<int> Peers, bool HasOption)>();
+
+            IEnumerable<LineRow> MatchPin(JBZUniversalTester.Models.PinRecord pin) =>
+                byIo[pin.IoNumber].Where(row => string.IsNullOrWhiteSpace(pin.Connector)
+                    ? row.Connector.Equals("CLIP", StringComparison.OrdinalIgnoreCase)
+                    : row.Connector.Trim().Equals(pin.Connector.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                      int.TryParse(pin.PinNumber, out int number) && row.PinNo == number);
+
+            void AddConnection(IEnumerable<LineRow> candidates, IReadOnlyList<int> ios)
+            {
+                var rows = candidates.Distinct().ToArray();
+                bool hasOption = rows.Any(row => optionConnectors.Contains(row.Connector.Trim()) ||
+                    !string.IsNullOrWhiteSpace(row.Original.PinOption) || !string.IsNullOrWhiteSpace(row.WireOption));
+                foreach (LineRow row in rows)
+                {
+                    if (!connections.TryGetValue(row, out var connection))
+                        connection = ([], false);
+                    connection.Peers.UnionWith(ios.Where(io => io != row.Io));
+                    connections[row] = (connection.Peers, connection.HasOption || hasOption);
+                }
+            }
+
+            foreach (var net in model.Nets)
+                AddConnection(net.Pins.SelectMany(MatchPin), net.IoNumbers);
+
+            if (model.Clip is { } clip)
+                foreach (var branch in clip.Branches)
+                {
+                    var endpoints = MatchPin(clip.CommonPin).Concat(MatchPin(branch.ClipPin));
+                    if (branch.TargetPin is { } target)
+                        endpoints = endpoints.Concat(MatchPin(target));
+                    AddConnection(endpoints, [clip.CommonIo, branch.TargetIo]);
+                }
+
+            _partRows = [];
+            foreach (var (row, connection) in connections)
+            {
+                if (connection.Peers.Count == 0) continue;
+                row.SetPartConnection(connection.HasOption ? optionLabel : "CHUNG",
+                    string.Join(", ", connection.Peers.Order()));
+                _partRows.Add(row);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ValidationException or ThtFormatException or ThtExportException)
+        {
+            AsyncFileLogService.Current.Error($"THT Part preview: {ex}");
+            PartOptionText.Text = $"{partLabel} · Chưa dựng được kết nối";
+        }
+
+        ApplyPartFilter();
+    }
+
+    private void ShowAllPins_Changed(object sender, RoutedEventArgs e)
+    {
+        if (Grid is null) return;
+        if (!Grid.CommitEdit(DataGridEditingUnit.Cell, true) || !Grid.CommitEdit(DataGridEditingUnit.Row, true))
+            return;
+        ApplyPartFilter();
+    }
+
+    private void ApplyPartFilter()
+    {
+        var visibleRows = VisiblePartRows;
+        Grid.Items.Filter = visibleRows is null ? null : item => item is LineRow row && visibleRows.Contains(row);
+        InsertRowButton.IsEnabled = DeleteRowButton.IsEnabled = visibleRows is null;
+        if (_selectedRow is not null && visibleRows?.Contains(_selectedRow) == false)
+            _selectedRow = null;
+        _lastSearchQuery = "";
+        WireSearchStatus.Text = "";
     }
 
     public List<Pin> ReadData()

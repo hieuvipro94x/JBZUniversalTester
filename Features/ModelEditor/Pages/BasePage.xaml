@@ -59,7 +59,7 @@
     <Grid Grid.Row="2" Grid.Column="1" Height="44"><TextBox x:Name="NameBox" Style="{StaticResource FormInput}"/><TextBlock x:Name="NameHint" Text="WIRING ASSY-MAIN" Style="{StaticResource InputHint}"/></Grid>
     <TextBlock Grid.Row="3" Text="LOẠI XE" Style="{StaticResource FormLabel}"/>
     <Grid Grid.Row="3" Grid.Column="1" Height="44"><TextBox x:Name="KindBox" Style="{StaticResource FormInput}"/><TextBlock x:Name="KindHint" Text="DL3 PE" Style="{StaticResource InputHint}"/></Grid>
-    <TextBlock Grid.Row="4" Text="OPTION PART / 옵션" Style="{StaticResource FormLabel}"/>
+    <TextBlock Grid.Row="4" Text="OPTION PART" Style="{StaticResource FormLabel}"/>
     <Grid Grid.Row="4" Grid.Column="1" Height="44"><TextBox x:Name="EoBox" Style="{StaticResource FormInput}"/><TextBlock x:Name="EoHint" Text="Không bắt buộc / 선택 입력" FontSize="16" Style="{StaticResource InputHint}"/></Grid>
     <TextBlock Grid.Row="5" Text="ALC" Style="{StaticResource FormLabel}"/>
     <Grid Grid.Row="5" Grid.Column="1" Height="44"><TextBox x:Name="CustomerBox" Style="{StaticResource FormInput}"/><TextBlock x:Name="CustomerHint" Text="HE EV" Style="{StaticResource InputHint}"/></Grid>
@@ -102,7 +102,7 @@
       <TextBlock Grid.Row="4" Text="LOẠI XE / 차종"/>
       <TextBlock Grid.Row="4" Grid.Column="1" Text="ECO"/>
       <TextBlock Grid.Row="4" Grid.Column="2" Text="HE EV"/>
-      <TextBlock Grid.Row="5" Text="OPTION PART / 옵션"/>
+      <TextBlock Grid.Row="5" Text="OPTION PART"/>
       <TextBlock Grid.Row="5" Grid.Column="1" Text="—"/>
       <TextBlock Grid.Row="5" Grid.Column="2" Text="Trống nếu không có / 없으면 공란"/>
       <TextBlock Grid.Row="6" Text="ALC / ALC 코드"/>

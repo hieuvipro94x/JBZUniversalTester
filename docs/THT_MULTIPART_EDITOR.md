@@ -11,8 +11,12 @@ Switching parts alone is not a content change and does not prompt to save. The
 selected part remains selected after Save. A single-part file keeps its prior UI.
 
 The editor shows Option Part in the basic information, Option in Connector,
-Option PIN in PIN, and Option Dây in Dây. Selecting a Part in the editor keeps
-all shared rows visible. Save writes each Option to its original THT column.
+Option PIN in PIN, and Option Dây in Dây. For files with Part options, Dây shows
+the selected Option and the connected IOs for that Part. The wire column shows
+the native wire option when present and otherwise indicates the Part option for
+an option-dependent connection or CHUNG for a shared connection. Hiện tất cả dòng
+reveals the rest of the wiring and enables row insertion and deletion. Save
+writes all variants and keeps their Option values in the original THT columns.
 
 In Production and Master, the selected Part supplies the active options.
 Blank conditions are shared. A positive condition such as `A` requires that

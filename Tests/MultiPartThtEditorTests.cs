@@ -102,6 +102,7 @@ internal static partial class Program
             Assert(originalRows.Length==3 && originalRows.Select(r=>r[5]).SequenceEqual(new[]{"C","A","B"}),"Real native fixture has three option-scoped parts");
             string pinRows=System.Text.Json.JsonSerializer.Serialize(doc.ThtState.PinRows);
             string connectorRows=System.Text.Json.JsonSerializer.Serialize(doc.ThtState.ConnectorRows);
+            var productionParts = new ThtModelParser().LoadAll(path);
             var tracker=new DocumentChangeTracker(); tracker.MarkSaved(doc);
             for(int i=0;i<3;i++) { ThtFileService.SelectPart(doc,i); Assert(doc.Base.Number==originalRows[i][1] && !tracker.HasChanges(doc),"Selecting a part neither mutates metadata nor marks the document dirty"); }
             var invalid=doc.Clone(); invalid.Base.Name="INVALID\tNAME";
@@ -124,6 +125,41 @@ internal static partial class Program
                     Assert(((TextBox)basic.FindName("NumberBox")).Text==originalRows[i][1],"Part selection loads the correct metadata");
                     ((TextBox)basic.FindName("NameBox")).Text="EDITED PART "+i;
                 }
+                var wireNav = (System.Windows.Controls.Primitives.ToggleButton)page.FindName("LineNav");
+                typeof(ThtEditorPage).GetMethod("Nav_Click", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(page, [wireNav, new RoutedEventArgs()]);
+                page.Measure(new Size(1366, 768));
+                page.Arrange(new Rect(0, 0, 1366, 768));
+                page.UpdateLayout();
+                var lines = (LinePage)((ContentControl)page.FindName("ContentHost")).Content;
+                var grid = (DataGrid)lines.FindName("Grid");
+                foreach (int i in new[] { 2, 1, 0, 2 })
+                {
+                    combo.SelectedIndex = i;
+                    var expected = productionParts[i].Nets.SelectMany(net => net.IoNumbers).Distinct().Order();
+                    var visible = grid.Items.OfType<LineRow>().ToArray();
+                    string label = ((TextBlock)lines.FindName("PartOptionText")).Text;
+                    Assert(label.EndsWith(originalRows[i][5]) &&
+                        visible.Select(row => row.Io).Distinct().Order().SequenceEqual(expected) &&
+                        visible.All(row => row.ConnectedIos.Length > 0),
+                        $"The wire tab follows the selected Part {i}: {label}; visible [{string.Join(',', visible.Select(row => row.Io))}]; expected [{string.Join(',', expected)}]");
+                }
+                var bWire = grid.Items.OfType<LineRow>().Single(row => row.Io == 25);
+                Assert(bWire.ConnectedIos == "1" && bWire.WireOptionDisplay == "B" && bWire.WireOption == "",
+                    "An option inherited from the Part is visible without replacing the native wire option");
+                var search = (TextBox)lines.FindName("WireSearchBox");
+                var searchStatus = (TextBlock)lines.FindName("WireSearchStatus");
+                var find = typeof(LinePage).GetMethod("FindWire_Click", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                search.Text = "IO13";
+                find.Invoke(lines, [lines, new RoutedEventArgs()]);
+                Assert(searchStatus.Text == "Không tìm thấy", "Part B search does not select hidden Part A rows");
+                var showAll = (CheckBox)lines.FindName("ShowAllPins");
+                showAll.IsChecked = true;
+                Assert(grid.Items.Count == doc.Pins.Count, "Show all permits editing rows from other Parts");
+                find.Invoke(lines, [lines, new RoutedEventArgs()]);
+                Assert(grid.CurrentCell.Item is LineRow { Io: 13 }, "Show all makes hidden IO searchable again");
+                showAll.IsChecked = false;
+                Assert(grid.Items.Count < doc.Pins.Count, "Returning to the selected Part hides inactive rows again");
                 Assert(await page.SaveAsync() && combo.SelectedIndex==2 && !page.HasUnsavedChanges,"UI saves all pending part edits and retains selected part");
                 byte[] saved=File.ReadAllBytes(path);
                 combo.SelectedIndex=0;combo.SelectedIndex=1;
