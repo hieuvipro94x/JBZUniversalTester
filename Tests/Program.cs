@@ -292,6 +292,12 @@ internal static partial class Program
             Console.WriteLine("PASS: multi-part editor round-trip, UI selection/save, option preservation; source unchanged");
             return 0;
         }
+        if (args is ["--test-tht-options"])
+        {
+            TestThtPartOptions();
+            Console.WriteLine("PASS: THT Part options and editable option columns");
+            return 0;
+        }
         if (args is ["--test-integrated-tht-editor"])
         {
             TestIntegratedThtEditor();
@@ -857,6 +863,7 @@ internal static partial class Program
             ("Final Htdrv TestWindow presentation lifecycle", TestFinalHtdrvTestWindowPresentation),
             ("Production PASS gate minimal latency", TestProductionPassGateMinimalLatency),
             ("THT column semantics and string wire topology", TestThtColumnSemantics),
+            ("THT Part options scope connector, pin and wire topology", TestThtPartOptions),
             ("Blank THT IO mapping compatibility", TestBlankThtIoMappingCompatibility),
             ("Learned diagnostic topology normalization and persistence", TestLearnedTopology),
             ("Relay PASS/FAIL safe ordering", TestRelayOrdering),

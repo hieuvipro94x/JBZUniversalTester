@@ -63,7 +63,7 @@ public static class ThtFileService
             if (!int.TryParse(row[2].Trim(), out var io) || !int.TryParse(row[3].Trim(), out var pinNo)) continue;
             if (string.IsNullOrEmpty(connectorName) || io <= 0 || pinNo <= 0) continue;
             var wire = wireLookup.TryGetValue(row[1].Trim(), out var w) ? w : Enumerable.Repeat("", WireHeaders.Length).ToList();
-            pins.Add(new Pin { Io = io, Connector = connectorName, PinNo = pinNo, Line = row[1], Add = wire[1], Thickness = wire[2], Color = wire[3], TestNo = row[4], SourceThtRowIndex = i });
+            pins.Add(new Pin { Io = io, Connector = connectorName, PinNo = pinNo, Line = row[1], Add = wire[1], Thickness = wire[2], Color = wire[3], TestNo = row[4], PinOption = row[6], WireOption = wire[6], SourceThtRowIndex = i });
             if (!iosByConnector.TryGetValue(connectorName, out var list)) iosByConnector[connectorName] = list = [];
             list.Add(io);
             if (!displayName.ContainsKey(connectorName)) displayName[connectorName] = connectorName;
@@ -82,6 +82,7 @@ public static class ThtFileService
                 var rawLabel = raw[4].Trim();
                 var displayLabel = rawLabel.Length > 0 ? rawLabel : (localPin == 1 ? "AO" : $"a{localPin - 1}");
                 clipPins.Add(new Pin { Io = io, Connector = "CLIP", PinNo = localPin, Line = displayLabel, TestNo = displayLabel,
+                    PinOption = raw[6], WireOption = wireLookup.TryGetValue(displayLabel, out var clipWire) ? clipWire[6] : "",
                     SourceThtRowIndex = sourceRow });
             }
             pins.AddRange(clipPins);
@@ -108,7 +109,7 @@ public static class ThtFileService
         {
             var row = Fit(original, ConnectorHeaders.Length); var name = row[1].Trim();
             if (string.IsNullOrEmpty(name) || !iosByConnector.TryGetValue(name, out var actual)) continue;
-            connectors.Add(new Connector { Name = name, PinCount = actual.Count, StartIo = actual.Min(), Waterproof = BoolText(row[8]) });
+            connectors.Add(new Connector { Name = name, Option = row[6], PinCount = actual.Count, StartIo = actual.Min(), Waterproof = BoolText(row[8]) });
             added.Add(name);
         }
         foreach (var pair in iosByConnector)
@@ -210,13 +211,16 @@ public static class ThtFileService
         Reject("Mã hàng", document.Base.Number);
         Reject("Tên hàng", document.Base.Name);
         Reject("Loại xe", document.Base.Kind);
-        Reject("EO No", document.Base.EoNo);
+        Reject("Option Part", document.Base.EoNo);
         Reject("ALC", document.Base.Customer);
         // Edits to a previously selected part remain pending when another part is shown.
         foreach (var row in document.ThtState?.ProductRows ?? [])
             foreach (var value in row) Reject("Thông tin part", value);
         foreach (var connector in document.Connectors)
+        {
             Reject($"Tên connector {connector.Name}", connector.Name);
+            Reject($"Option connector {connector.Name}", connector.Option);
+        }
         foreach (var pin in document.Pins)
         {
             Reject($"Connector tại I/O {pin.Io}", pin.Connector);
@@ -225,6 +229,8 @@ public static class ThtFileService
             Reject($"Độ dày tại I/O {pin.Io}", pin.Thickness);
             Reject($"Màu tại I/O {pin.Io}", pin.Color);
             Reject($"Lần kiểm tra tại I/O {pin.Io}", pin.TestNo);
+            Reject($"Option pin tại I/O {pin.Io}", pin.PinOption);
+            Reject($"Option dây tại I/O {pin.Io}", pin.WireOption);
         }
     }
 
@@ -946,6 +952,7 @@ public static class ThtFileService
                     currentPins.Select(pin => pin.PinNo).DefaultIfEmpty(0).Max())).ToString();
             }
 
+            row[6] = Safe(c.Option);
             row[8] = c.Waterproof ? "1" : "";
             output.Add(row);
         }
@@ -971,7 +978,7 @@ public static class ThtFileService
                 "",
                 "",
                 "",
-                "",
+                Safe(current[i].Option),
                 "",
                 current[i].Waterproof ? "1" : ""
             ]);
@@ -1039,6 +1046,7 @@ public static class ThtFileService
                 var pin = current[candidate];
                 var row = old;
                 row[2] = pin.Io.ToString();
+                row[6] = Safe(pin.PinOption);
 
                 var currentLabel = PinTypeLabelFromPin(pin);
                 var expected = ClipLabelForNewPin(
@@ -1109,6 +1117,7 @@ public static class ThtFileService
             r[2] = p.Io.ToString();
             r[3] = p.PinNo.ToString();
             r[4] = Safe(p.TestNo);
+            r[6] = Safe(p.PinOption);
             output.Add(r);
         }
 
@@ -1145,7 +1154,7 @@ public static class ThtFileService
                 p.PinNo.ToString(),
                 Safe(p.TestNo),
                 "",
-                "",
+                Safe(p.PinOption),
                 ""
             ]);
         }
@@ -1220,7 +1229,7 @@ public static class ThtFileService
                 pinNumber,
                 label,
                 "",
-                "",
+                Safe(pin.PinOption),
                 ""
             ];
         }
@@ -1345,7 +1354,7 @@ public static class ThtFileService
         var currentPinByIo = document.Pins.GroupBy(p => p.Io).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single()); var originalWireIos = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         foreach (var op in statePinRows) { var row = Fit(op, PinHeaders.Length); var name = row[1].Trim(); if (name.Length == 0 || !int.TryParse(row[2].Trim(), out var io) || !int.TryParse(row[3].Trim(), out var pn) || io <= 0 || pn <= 0) continue; if (!originalWireIos.TryGetValue(name, out var list)) originalWireIos[name] = list = []; list.Add(io); }
         int? Map(string oldName) { if (currentByName.TryGetValue(oldName.Trim(), out var direct) && !used.Contains(direct)) return direct; var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); if (originalWireIos.TryGetValue(oldName.Trim(), out var ios)) foreach (var io in ios) if (currentPinByIo.TryGetValue(io, out var p) && !string.IsNullOrWhiteSpace(p.Line)) names.Add(p.Line.Trim()); if (names.Count == 1 && currentByName.TryGetValue(names.First(), out var c) && !used.Contains(c)) return c; return null; }
-        foreach (var original in stateRows) { var old = Fit(original, WireHeaders.Length); var idx = Map(old[0]); if (!idx.HasValue) { output.Add(old); continue; } used.Add(idx.Value); var n = current[idx.Value]; for (var c = 0; c < 4; c++) old[c] = n[c]; output.Add(old); }
+        foreach (var original in stateRows) { var old = Fit(original, WireHeaders.Length); var idx = Map(old[0]); if (!idx.HasValue) { output.Add(old); continue; } used.Add(idx.Value); var n = current[idx.Value]; for (var c = 0; c < 4; c++) old[c] = n[c]; old[6] = n[6]; output.Add(old); }
         for (var i = 0; i < current.Count; i++) if (!used.Contains(i)) output.Add(Fit(current[i], WireHeaders.Length)); return output;
     }
 
@@ -1415,7 +1424,7 @@ public static class ThtFileService
                 isSpecial ? "" : Safe(p.Color),
                 "",
                 "",
-                "",
+                Safe(p.WireOption),
                 ""
             };
 

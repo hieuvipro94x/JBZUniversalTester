@@ -100,8 +100,12 @@ internal static partial class Program
             Assert(lines.Rows[57].Color == "R" && ((LineRow)lineGrid.CurrentCell.Item).Io == 59,
                 "Color typing and vertical navigation retain the chosen code");
             Click(lineGrid, lines.Rows[0], 6); Press(lineGrid, lineHost, Key.Tab);
+            Assert(ReferenceEquals(lineGrid.CurrentCell.Item, lines.Rows[0]) &&
+                Equals(lineGrid.CurrentCell.Column.Header, "OPTION DÂY"), "Tab goes from Color to Wire Option");
+            Type(lineGrid, "A"); Press(lineGrid, lineHost, Key.Tab);
             Assert(ReferenceEquals(lineGrid.CurrentCell.Item, lines.Rows[1]) && lineGrid.CurrentCell.Column == lineGrid.Columns[0],
-                "Tab skips read-only preview columns and wraps to the next editable row");
+                "Tab from the last editable column skips read-only cells and wraps to the next row");
+            Assert(lines.Rows[0].WireOption == "A", "Tab commits the edited wire option");
 
             var connectors = new ConnectorPage();
             connectors.LoadData(new ModelDocument { Connectors = [new() { Name = "A", PinCount = 1, StartIo = 1 }, new() { Name = "B", PinCount = 1, StartIo = 2 }] });

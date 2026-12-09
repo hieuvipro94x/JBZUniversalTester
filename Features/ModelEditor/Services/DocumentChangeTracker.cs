@@ -43,6 +43,8 @@ public sealed class DocumentChangeTracker
             pin.Thickness,
             pin.Color,
             pin.TestNo,
+            pin.PinOption,
+            pin.WireOption,
             pin.MainIo,
             pin.Coupling
         }),

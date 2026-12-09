@@ -32,6 +32,7 @@ public sealed class BaseInfo
 public sealed class Connector
 {
     public string Name { get; set; } = "";
+    public string Option { get; set; } = "";
     public int PinCount { get; set; }
     public int StartIo { get; set; }
     public bool Waterproof { get; set; }
@@ -49,6 +50,8 @@ public sealed class Pin
     public string Thickness { get; set; } = "";
     public string Color { get; set; } = "";
     public string TestNo { get; set; } = "";
+    public string PinOption { get; set; } = "";
+    public string WireOption { get; set; } = "";
     public int SourceThtRowIndex { get; set; } = -1;
     public int MainIo { get; set; } = -1;
     public List<int> Coupling { get; set; } = [];
@@ -63,6 +66,8 @@ public sealed class Pin
         Thickness = Thickness,
         Color = Color,
         TestNo = TestNo,
+        PinOption = PinOption,
+        WireOption = WireOption,
         SourceThtRowIndex = SourceThtRowIndex,
         MainIo = MainIo,
         Coupling = [.. Coupling]

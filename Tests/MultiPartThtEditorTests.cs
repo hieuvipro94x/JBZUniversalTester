@@ -2,12 +2,89 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using JBZUniversalTester.ModelEditor;
+using JBZUniversalTester.ModelEditor.Pages;
 using JBZUniversalTester.ModelEditor.Services;
 using JBZUniversalTester.Services;
 
 namespace JBZUniversalTester.SelfTests;
 internal static partial class Program
 {
+    private static void TestThtPartOptions()
+    {
+        const string text = "검사\t파트번호\tＥＣＯ\tＡＬＣ\t파트명\t옵 션\n" +
+            "1\tOPTION-A\tCAR\tRH\tPART\tA\n1\tOPTION-B\tCAR\tRH\tPART\tB\n" +
+            "1\tOPTION-C\tCAR\tLH\tPART\tC\n1\tNO-OPTION\tCAR\tRH\tPART\n\n" +
+            "번 호\t커넥터\t핀 수\t외부 접속\t연결핀\t컨차수\t옵 션\n" +
+            "\tCOMMON\t5\n\tCA\t1\t\t\t\tA\n\tCB\t1\t\t\t\tB\n\tCC\t1\t\t\t\tC\n\n" +
+            "커넥터\t선이름\tＩ／Ｏ\t핀번호\t핀종류\t핀차수\t핀옵션\n" +
+            "COMMON\tHP03\t1\t1\nCOMMON\tHP03\t2\t2\t\t\tA\nCOMMON\tHP03\t3\t3\t\t\t-A\n" +
+            "COMMON\tONLY-A\t4\t4\nCOMMON\tONLY-A\t5\t5\n" +
+            "CA\tHP03\t13\t1\nCB\tHP03\t25\t1\nCC\tHP03\t37\t1\n\n" +
+            "선이름\t선연결\t굵 기\t색 깔\t선종류\t선차수\t선옵션\n" +
+            "HP03\t\t0.5\tR\nONLY-A\t\t0.5\tB\t\t\tA";
+        string root = Path.Combine(Path.GetTempPath(), "JBZ-ThtOptions-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string sample = Path.Combine(root, "Options.tht");
+            var parser = new ThtModelParser();
+            File.WriteAllBytes(sample, BuildMinimalThtFile(text));
+            var models = parser.LoadAll(sample);
+            var expected = new int[][] { [1, 2, 13], [1, 3, 25], [1, 3, 37], [1, 3] };
+            Assert(models.Select(model => model.Option).SequenceEqual(["A", "B", "C", ""]),
+                "The selected Part retains its native Option");
+            for (int i = 0; i < models.Count; i++)
+            {
+                Assert(models[i].Nets.Single(net => net.Name == "HP03").IoNumbers.SequenceEqual(expected[i]),
+                    "Connector and signed PIN options select the right HP03 endpoints");
+                Assert(models[i].Nets.Any(net => net.Name == "ONLY-A") == (i == 0),
+                    "An inactive wire does not create a continuity requirement");
+            }
+
+            string native = Path.Combine(root, "Editor.tht");
+            File.Copy(Path.Combine(Environment.CurrentDirectory, "Tests", "Fixtures", "MultiPartOptions.tht"), native);
+            var editor = ThtFileService.Load(native);
+            var tracker = new DocumentChangeTracker();
+            tracker.MarkSaved(editor);
+            OnSettingsDispatcher(async () =>
+            {
+                var connectorPage = new ConnectorPage();
+                connectorPage.LoadData(editor);
+                var optionConnector = connectorPage.Rows.First(row => row.Option.Length > 0);
+                optionConnector.Option = "A B";
+                editor.Connectors = connectorPage.ReadData();
+
+                var pinPage = new PinPage();
+                pinPage.LoadData(editor.Pins, editor.ThtState!.PinRows);
+                var optionPin = pinPage.Rows.First(row => row.PinOption.Length > 0);
+                int io = optionPin.Io;
+                optionPin.PinOption = "-C";
+                editor.Pins = pinPage.ReadData();
+
+                var linePage = new LinePage();
+                linePage.LoadData(editor.Pins);
+                var wireRow = linePage.Rows.First(row => row.Line.Length > 0);
+                string wire = wireRow.Line;
+                wireRow.WireOption = "B C";
+                var grid = (DataGrid)linePage.FindName("Grid");
+                typeof(LinePage).GetMethod("Grid_CellEditEnding", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(linePage, [grid, new DataGridCellEditEndingEventArgs(grid.Columns[^1],
+                        new DataGridRow { Item = wireRow }, new TextBox(), DataGridEditAction.Commit)]);
+                editor.Pins = linePage.ReadData();
+                editor.Base.EoNo = "B C";
+                Assert(tracker.HasChanges(editor), "Option-only edits mark the document dirty");
+                IntegratedThtStore.Save(editor, native, IntegratedThtStore.Fingerprint(native));
+
+                var saved = ThtFileService.Load(native);
+                Assert(saved.Base.EoNo == "B C" && saved.Connectors.Single(c => c.Name == optionConnector.Name).Option == "A B" &&
+                    saved.Pins.Single(p => p.Io == io).PinOption == "-C" && saved.Pins.First(p => p.Line == wire).WireOption == "B C",
+                    "Part, connector, PIN and wire options save in the original native columns");
+                await Task.CompletedTask;
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static void TestMultiPartThtEditor()
     {
         TestMultiPartThtEditorFile(Path.Combine(Environment.CurrentDirectory,"Tests","Fixtures","MultiPartOptions.tht"));

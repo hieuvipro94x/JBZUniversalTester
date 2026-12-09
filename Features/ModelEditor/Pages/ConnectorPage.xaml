@@ -20,6 +20,7 @@
                 <DataGridTextColumn Header="TÊN CONNECTOR" Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
                 <DataGridTextColumn Header="SỐ PIN" Binding="{Binding PinCount, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
                 <DataGridTextColumn Header="I/O BẮT ĐẦU" Binding="{Binding StartIo, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                <DataGridTextColumn Header="OPTION" Binding="{Binding Option, UpdateSourceTrigger=PropertyChanged}" Width="80"/>
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">

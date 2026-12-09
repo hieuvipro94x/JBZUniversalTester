@@ -97,6 +97,7 @@ public sealed class ProductModel
     public string Eco { get; set; } = "";
     public string Nco { get; set; } = "";
     public string Alc { get; set; } = "";
+    public string Option { get; set; } = "";
     public string SourcePath { get; set; } = "";
     public string SourceHash { get; set; } = "";
     public long SourceLength { get; set; }

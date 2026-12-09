@@ -792,18 +792,19 @@ public sealed partial class ThtModelParser
         };
 
         ReadPartInformation(tables.Part, model, partIndex);
+        var selectedOptions = SplitOptions(model.Option).ToHashSet(StringComparer.OrdinalIgnoreCase);
         model.LabelTemplate = new LabelTemplateDefinition(
             ExtractRawEplTemplate(tables.AllTables),
             1);
 
         Dictionary<string, WireDefinition> wireDefinitions =
-            ParseWireDefinitions(tables.Wires);
+            ParseWireDefinitions(tables.Wires, selectedOptions, out var excludedWires);
 
         Dictionary<string, string> canonicalWireNames =
             BuildCanonicalWireMap(wireDefinitions);
 
         Dictionary<string, int> connectorPinCounts =
-            ParseConnectorPinCounts(tables.Connectors);
+            ParseConnectorPinCounts(tables.Connectors, selectedOptions, out var excludedConnectors);
 
         List<RawPin> rawPins = ParsePins(tables.Pins);
 
@@ -824,6 +825,9 @@ public sealed partial class ThtModelParser
         {
             RawPin rawPin = rawPins[rawIndex];
             int originalOrder = rawIndex + 1;
+            if (excludedConnectors.Contains(rawPin.Connector.Trim()) ||
+                !MatchesOption(rawPin.PinOption, selectedOptions))
+                continue;
 
             if (IsDiscardConnector(rawPin.Connector))
             {
@@ -842,7 +846,10 @@ public sealed partial class ThtModelParser
 
             string exactWireName = NormalizeWireIdentity(rawPin.WireName);
 
-            if (string.IsNullOrWhiteSpace(exactWireName))
+            bool wireExcluded = excludedWires.Contains(exactWireName);
+            string pinWireConnection = excludedWires.Contains(NormalizeWireIdentity(rawPin.WireConnection))
+                ? string.Empty : rawPin.WireConnection;
+            if (string.IsNullOrWhiteSpace(exactWireName) || wireExcluded)
             {
                 var emptyWirePin = new PinRecord(
                     rawPin.Connector,
@@ -851,7 +858,7 @@ public sealed partial class ThtModelParser
                     rawPin.PinNumber,
                     ConnectorPinCount: ResolveConnectorPinCount(rawPin, connectorPinCounts),
                     PinType: rawPin.PinType,
-                    WireConnection: rawPin.WireConnection,
+                    WireConnection: wireExcluded ? string.Empty : pinWireConnection,
                     OriginalOrder: originalOrder);
                 model.Pins.Add(emptyWirePin);
                 pinByRaw[rawPin] = emptyWirePin;
@@ -885,7 +892,7 @@ public sealed partial class ThtModelParser
                 canonical?.Color);
 
             string wireConnection = FirstNotEmpty(
-                rawPin.WireConnection,
+                pinWireConnection,
                 direct?.LinkedWire,
                 canonical?.LinkedWire);
 
@@ -1205,6 +1212,7 @@ public sealed partial class ThtModelParser
             "ＡＬＣ",
             "Alc",
             "CustomerCode");
+        model.Option = row.Get("옵션", "Option", "PartOption");
 
         // Giữ tương thích các binding cũ trên TestWindow.
         model.VehicleType = model.Eco;
@@ -1261,11 +1269,28 @@ public sealed partial class ThtModelParser
         return string.Empty;
     }
 
+    private static string[] SplitOptions(string value) => value.Normalize(NormalizationForm.FormKC)
+        .Split([' ', '\t', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static bool MatchesOption(string value, IReadOnlySet<string> selectedOptions)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        string[] options = SplitOptions(value);
+        if (options.Any(option => option.StartsWith('-') && selectedOptions.Contains(option[1..])))
+            return false;
+
+        string[] required = options.Where(option => !option.StartsWith('-')).ToArray();
+        return required.Length == 0 || required.Any(selectedOptions.Contains);
+    }
+
     private static Dictionary<string, WireDefinition> ParseWireDefinitions(
-        ThtTextTable wireTable)
+        ThtTextTable wireTable, IReadOnlySet<string> selectedOptions, out HashSet<string> excludedWires)
     {
         var result = new Dictionary<string, WireDefinition>(
             StringComparer.OrdinalIgnoreCase);
+        excludedWires = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (ThtTextRow row in wireTable.Rows)
         {
@@ -1279,6 +1304,13 @@ public sealed partial class ThtModelParser
                 continue;
             }
 
+            string option = row.Get("선옵션", "WireOption");
+            if (!MatchesOption(option, selectedOptions))
+            {
+                excludedWires.Add(name);
+                continue;
+            }
+
             var candidate = new WireDefinition(
                 Name: name,
                 LinkedWire: NormalizeWireIdentity(row.Get("선연결", "PinLink", "LinkedWire")),
@@ -1286,7 +1318,7 @@ public sealed partial class ThtModelParser
                 Color: row.Get("색깔", "Color"),
                 WireType: row.Get("선종류", "WireType"),
                 WireOrder: row.Get("선차수", "WireOrder"),
-                WireOption: row.Get("선옵션", "WireOption"),
+                WireOption: option,
                 Remark: row.Get("비고", "Remark"));
 
             if (!result.TryGetValue(name, out WireDefinition? current) ||
@@ -1296,11 +1328,17 @@ public sealed partial class ThtModelParser
             }
         }
 
+        excludedWires.ExceptWith(result.Keys);
+        foreach (string name in result.Keys.ToArray())
+        {
+            WireDefinition wire = result[name];
+            if (excludedWires.Contains(wire.LinkedWire))
+                result[name] = wire with { LinkedWire = string.Empty };
+        }
         return result;
     }
 
-    private static List<RawPin> ParsePins(
-        ThtTextTable pinTable)
+    private static List<RawPin> ParsePins(ThtTextTable pinTable)
     {
         var result = new List<RawPin>();
         string lastConnector = string.Empty;
@@ -1383,9 +1421,12 @@ public sealed partial class ThtModelParser
         return result;
     }
 
-    private static Dictionary<string, int> ParseConnectorPinCounts(ThtTextTable connectorTable)
+    private static Dictionary<string, int> ParseConnectorPinCounts(ThtTextTable connectorTable,
+        IReadOnlySet<string> selectedOptions, out HashSet<string> excludedConnectors)
     {
         var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        excludedConnectors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var activeConnectors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (ThtTextRow row in connectorTable.Rows)
         {
@@ -1397,6 +1438,16 @@ public sealed partial class ThtModelParser
                 "번 호",
                 "No");
 
+            if (string.IsNullOrWhiteSpace(connector))
+                continue;
+            connector = connector.Trim();
+            if (!MatchesOption(row.Get("옵션", "Option", "ConnectorOption"), selectedOptions))
+            {
+                excludedConnectors.Add(connector);
+                continue;
+            }
+            activeConnectors.Add(connector);
+
             string pinCountText = row.Get(
                 "핀수",
                 "핀 수",
@@ -1404,16 +1455,16 @@ public sealed partial class ThtModelParser
                 "Pin Count",
                 "Pins");
 
-            if (string.IsNullOrWhiteSpace(connector) ||
-                !int.TryParse(pinCountText.Trim(), out int pinCount) ||
+            if (!int.TryParse(pinCountText.Trim(), out int pinCount) ||
                 pinCount <= 0)
             {
                 continue;
             }
 
-            result[connector.Trim()] = pinCount;
+            result[connector] = pinCount;
         }
 
+        excludedConnectors.ExceptWith(activeConnectors);
         return result;
     }
 

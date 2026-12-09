@@ -52,7 +52,7 @@ internal static partial class Program
                 "Native blank PIN TYPE is displayed blank without changing the original editable model or CLIP metadata");
             var grid = (DataGrid)page.FindName("MainGrid");
             Assert(grid.Columns.Select(column => column.Header.ToString()).SequenceEqual(
-                ["I/O", "CONNECTOR", "PIN", "LOẠI CHÂN (PIN TYPE)", "NỐI VỀ CHÂN CHÍNH", "VAI TRÒ", "CÁC CHÂN CẦN NỐI"]) &&
+                ["I/O", "CONNECTOR", "PIN", "LOẠI CHÂN (PIN TYPE)", "NỐI VỀ CHÂN CHÍNH", "VAI TRÒ", "CÁC CHÂN CẦN NỐI", "OPTION PIN"]) &&
                 grid.Columns[4] is DataGridTemplateColumn && grid.Columns[6] is DataGridTemplateColumn,
                 "Contact labels replace existing columns while retaining their edit/synchronization positions");
 

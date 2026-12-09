@@ -1,4 +1,4 @@
-# Multi-part native THT editing (V2026.09.451)
+# Multi-part native THT editing
 
 The native editor now retains every Product row in its original order, including
 inspection flags, options, resistance expressions, variables and label metadata.
@@ -10,10 +10,16 @@ writing the file. Save writes all pending part edits to the original opened path
 Switching parts alone is not a content change and does not prompt to save. The
 selected part remains selected after Save. A single-part file keeps its prior UI.
 
-Connector/PIN/wire tables belong to the whole native file. Their existing option
-cells (such as C/A/B in QL PE 66300-66400-NAM.tht) remain intact; selecting a part
-does not filter, flatten or duplicate these shared tables. This release does not
-add option editing controls or change runtime option interpretation.
+The editor shows Option Part in the basic information, Option in Connector,
+Option PIN in PIN, and Option Dây in Dây. Selecting a Part in the editor keeps
+all shared rows visible. Save writes each Option to its original THT column.
+
+In Production and Master, the selected Part supplies the active options.
+Blank conditions are shared. A positive condition such as `A` requires that
+option, while `-A` excludes it. With several positive tokens, one must match.
+A matching negative token excludes the row. Tokens can be separated by spaces,
+commas or semicolons. Connector and PIN conditions select active pins. Wire
+conditions determine which wire connections are expected for those pins.
 
 Regression coverage uses the supplied native three-part file on temporary copies:
 byte-exact no-op save, UI editing and saving each part, hidden metadata and option

@@ -68,6 +68,7 @@ public partial class ThtEditorPage : UserControl
             Commit();
             ThtFileService.SelectPart(_document, PartCombo.SelectedIndex);
             ShowPage(_page);
+            RefreshParts();
         }
         catch (Exception ex)
         {

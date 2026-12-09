@@ -238,8 +238,8 @@ internal static partial class Program
                         var connectorPage = (FrameworkElement)((ContentControl)page.FindName("ContentHost")).Content;
                         var grid = (DataGrid)connectorPage.FindName("Grid");
                         Assert(grid.Columns.Select(column => column.Header?.ToString()).SequenceEqual(
-                            ["STT", "TÊN CONNECTOR", "SỐ PIN", "I/O BẮT ĐẦU"]),
-                            "THT editor exposes topology only; Leak enable/channel controls belong exclusively to Settings");
+                            ["STT", "TÊN CONNECTOR", "SỐ PIN", "I/O BẮT ĐẦU", "OPTION"]),
+                            "THT editor exposes connector topology and native options; Leak controls belong exclusively to Settings");
                     }
                     Assert(!page.HasUnsavedChanges, $"Unedited page {index} cannot trigger a false Save prompt");
                 }

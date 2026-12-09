@@ -19,6 +19,8 @@ public sealed class PinRow : ObservableObject
     public int Io { get => _io; set => SetField(ref _io, value); }
     public string Connector => Original.Connector; public int PinNo => Original.PinNo;
     public string TestNo { get => _testNo; set => SetField(ref _testNo, value); }
+    private string _pinOption = "";
+    public string PinOption { get => _pinOption; set => SetField(ref _pinOption, value); }
     public int MainIo { get => _mainIo; set { if (SetField(ref _mainIo, value)) { Raise(nameof(Role)); Raise(nameof(MainContactDisplay)); } } }
     public string Role => MainIo != -1 ? "CHÂN NỐI VỀ" :
         string.IsNullOrWhiteSpace(CouplingText) ? "CHƯA CÓ LIÊN KẾT" : "CHÂN CHÍNH";
@@ -66,7 +68,7 @@ public partial class PinPage : System.Windows.Controls.UserControl
             var row = reuse ? Rows[index] : new PinRow();
             // Rebase hidden native fields too, so later Save cannot restore stale wire data.
             row.Original = p.Clone(); row.InitialTestNo = displayedType;
-            row.Io = p.Io; row.TestNo = displayedType; row.MainIo = p.MainIo;
+            row.Io = p.Io; row.TestNo = displayedType; row.PinOption = p.PinOption; row.MainIo = p.MainIo;
             row.CouplingText = string.Join('/', p.Coupling); row.ResolveContact = FormatContact;
             if (!reuse) Rows.Add(row);
             index++;
@@ -83,7 +85,7 @@ public partial class PinPage : System.Windows.Controls.UserControl
         return string.Join("-", io, zeroBased / BoardCapacity.IoPerPort + 1,
             zeroBased % BoardCapacity.IoPerPort + 1);
     }
-    public List<Pin> ReadData() { MainGrid.CommitEdit(DataGridEditingUnit.Cell, true); MainGrid.CommitEdit(DataGridEditingUnit.Row, true); var list = new List<Pin>(); foreach (var r in Rows) { var p = r.Original.Clone(); p.Io = r.Io; p.TestNo = r.TestNo == r.InitialTestNo ? r.Original.TestNo : r.TestNo.Trim(); p.MainIo = r.MainIo == p.Io ? -1 : r.MainIo; p.Coupling = ParseCoupling(r.CouplingText); list.Add(p); } return list; }
+    public List<Pin> ReadData() { MainGrid.CommitEdit(DataGridEditingUnit.Cell, true); MainGrid.CommitEdit(DataGridEditingUnit.Row, true); var list = new List<Pin>(); foreach (var r in Rows) { var p = r.Original.Clone(); p.Io = r.Io; p.TestNo = r.TestNo == r.InitialTestNo ? r.Original.TestNo : r.TestNo.Trim(); p.PinOption = r.PinOption.Trim(); p.MainIo = r.MainIo == p.Io ? -1 : r.MainIo; p.Coupling = ParseCoupling(r.CouplingText); list.Add(p); } return list; }
     private static List<int> ParseCoupling(string text) { var result = new List<int>(); foreach (var s in text.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) { if (!int.TryParse(s, out var v)) throw new ValidationException($"I/O nối không phải số nguyên: {s}"); result.Add(v); } return result; }
     private void MainGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {

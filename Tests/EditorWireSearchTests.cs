@@ -22,14 +22,27 @@ internal static partial class Program
                 new Pin { Io = 4, Connector = "4", Line = "OTHER" }
             });
             var thicknessGrid = (DataGrid)thicknessPage.FindName("Grid");
+            void CommitThickness(int rowIndex)
+            {
+                var row = thicknessPage.Rows[rowIndex];
+                typeof(LinePage).GetMethod("Grid_CellEditEnding", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(thicknessPage, [thicknessGrid, new DataGridCellEditEndingEventArgs(
+                        thicknessGrid.Columns[5], new DataGridRow { Item = row },
+                        new TextBox { Text = row.Thickness }, DataGridEditAction.Commit)]);
+            }
+
             thicknessPage.Rows[0].Thickness = "0.35";
             Assert(thicknessPage.Rows[1].Thickness == "", "Do not copy partially typed thickness");
-            typeof(LinePage).GetMethod("Grid_CellEditEnding", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(thicknessPage, [thicknessGrid, new DataGridCellEditEndingEventArgs(
-                    thicknessGrid.Columns[5], new DataGridRow { Item = thicknessPage.Rows[0] },
-                    new TextBox { Text = "0.35" }, DataGridEditAction.Commit)]);
+            CommitThickness(0);
             Assert(thicknessPage.Rows[1].Thickness == "0.35" && thicknessPage.Rows[2].Thickness == "0.75" &&
                    thicknessPage.Rows[3].Thickness == "", "Thickness fills only empty matching wire names and preserves existing values");
+            thicknessPage.Rows[1].Thickness = "";
+            CommitThickness(1);
+            Assert(thicknessPage.Rows[1].Thickness == "" && thicknessPage.Rows[0].Thickness == "0.35" &&
+                   thicknessPage.Rows[2].Thickness == "0.75", "Clearing thickness keeps the edited cell blank and preserves its peers");
+            thicknessPage.Rows[3].Thickness = "0.5";
+            CommitThickness(3);
+            Assert(thicknessPage.ReadData()[1].Thickness == "", "An unrelated edit and saving preserve the cleared thickness");
             thicknessPage.Rows[3].Line = "WIRE";
             Assert(thicknessPage.Rows[3].Thickness == "0.35", "Renamed wire inherits matching thickness");
             Assert(thicknessPage.ReadData()[1].Thickness == "0.35", "Auto-filled thickness is included when saving");

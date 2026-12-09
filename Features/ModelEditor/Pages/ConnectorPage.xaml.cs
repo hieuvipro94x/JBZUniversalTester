@@ -11,6 +11,8 @@ namespace JBZUniversalTester.ModelEditor.Pages;
 public sealed class ConnectorRow : ObservableObject
 {
     public string OriginalName { get; set; } = "";
+    private string _option = "";
+    public string Option { get => _option; set => SetField(ref _option, value); }
     private int _index; private string _name = ""; private int _pinCount; private int _startIo; private bool _waterproof;
     public int Index { get => _index; set => SetField(ref _index, value); }
     public string Name { get => _name; set => SetField(ref _name, value); }
@@ -85,6 +87,7 @@ public partial class ConnectorPage : System.Windows.Controls.UserControl
                 {
                     Index = Rows.Count + 1,
                     Name = connector.Name,
+                    Option = connector.Option,
                     OriginalName = connector.Name,
                     PinCount = connector.PinCount,
                     StartIo = connector.StartIo,
@@ -125,7 +128,7 @@ public partial class ConnectorPage : System.Windows.Controls.UserControl
             throw new ValidationException("STT connector không được trùng nhau.");
         // STT là thứ tự C1, C2... thực tế khi ghi MODEL/THT, không còn chỉ là cột hiển thị.
         var ordered = Rows.OrderBy(r => r.Index).ToList();
-        var result = ordered.Select(r => new Connector { Name = r.Name.Trim(), PinCount = r.PinCount, StartIo = r.StartIo, Waterproof = r.Waterproof, LeakChannel = r.LeakChannel }).ToList();
+        var result = ordered.Select(r => new Connector { Name = r.Name.Trim(), Option = r.Option.Trim(), PinCount = r.PinCount, StartIo = r.StartIo, Waterproof = r.Waterproof, LeakChannel = r.LeakChannel }).ToList();
         // Legacy THT metadata is retained, but Leak is configured in Settings.
         // Hidden legacy flags without a channel must not block topology edits.
         return result;

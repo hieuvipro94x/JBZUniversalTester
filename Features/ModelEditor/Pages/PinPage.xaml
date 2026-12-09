@@ -56,6 +56,7 @@
                                  ToolTip="Nhập các số IO, phân cách bằng dấu /, ví dụ 175/14."/>
                     </DataTemplate></DataGridTemplateColumn.CellEditingTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTextColumn Header="OPTION PIN" Binding="{Binding PinOption, UpdateSourceTrigger=PropertyChanged}" Width="100"/>
             </DataGrid.Columns>
         </DataGrid>
     </Grid>

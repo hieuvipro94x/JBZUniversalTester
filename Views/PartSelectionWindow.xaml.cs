@@ -17,7 +17,7 @@ public partial class PartSelectionWindow : Window
         _models = models;
         PartList.ItemsSource = models.Select(model => new PartChoice(
             model.PartNumber,
-            $"{model.ProductName}  ECO:{model.Eco}  NCO:{model.Nco}  ALC:{model.Alc}",
+            $"{model.ProductName}  ECO:{model.Eco}  NCO:{model.Nco}  ALC:{model.Alc}  Option: {(model.Option.Length == 0 ? "—" : model.Option)}",
             model)).ToArray();
         PartList.SelectedIndex = Math.Max(0, models
             .Select((model, index) => (model, index))

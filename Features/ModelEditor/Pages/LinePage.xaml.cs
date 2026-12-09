@@ -14,6 +14,7 @@ public sealed class LineRow : ObservableObject
     private int _io;
     private int _pinNo;
     private string _line = "", _add = "", _thickness = "", _color = "";
+    private string _wireOption = "";
     private bool _isWireUnconnected;
     private IReadOnlyDictionary<string, WireColor> _map =
         new Dictionary<string, WireColor>(StringComparer.Ordinal);
@@ -26,6 +27,7 @@ public sealed class LineRow : ObservableObject
     public string Line { get => _line; set => SetField(ref _line, value); }
     public string Add { get => _add; set => SetField(ref _add, value); }
     public string Thickness { get => _thickness; set => SetField(ref _thickness, value); }
+    public string WireOption { get => _wireOption; set => SetField(ref _wireOption, value); }
     public string Color
     {
         get => _color;
@@ -278,6 +280,7 @@ public partial class LinePage : UserControl
                     row.PinNo = pin.PinNo;
                     row.Line = pin.Line; row.Add = pin.Add;
                     row.Thickness = pin.Thickness; row.Color = pin.Color;
+                    row.WireOption = pin.WireOption;
                 }
                 RefreshConnectionIndicators();
                 return;
@@ -318,6 +321,7 @@ public partial class LinePage : UserControl
                     retained.Original = p.Clone(); retained.PinNo = p.PinNo;
                     retained.Line = p.Line; retained.Add = p.Add;
                     retained.Thickness = p.Thickness; retained.Color = p.Color;
+                    retained.WireOption = p.WireOption;
                     newRows.Add(retained);
                     continue;
                 }
@@ -329,7 +333,8 @@ public partial class LinePage : UserControl
                     Line = p.Line,
                     Add = p.Add,
                     Thickness = p.Thickness,
-                    Color = p.Color
+                    Color = p.Color,
+                    WireOption = p.WireOption
                 };
                 row.SetMap(_map);
                 row.PropertyChanged += (_, e) =>
@@ -342,6 +347,13 @@ public partial class LinePage : UserControl
                         RefreshConnectionIndicators();
                     if (e.PropertyName == nameof(LineRow.Line))
                     {
+                        string wire = row.Line.Trim();
+                        if (wire.Length == 0)
+                            row.WireOption = "";
+                        else if (Rows.FirstOrDefault(peer => !ReferenceEquals(peer, row) &&
+                                     peer.Line.Trim().Equals(wire, StringComparison.OrdinalIgnoreCase)) is { } existingWire)
+                            row.WireOption = existingWire.WireOption;
+
                         ApplyAutomaticColors(row, true);
                         ApplyAutomaticThickness(row, true);
                     }
@@ -394,6 +406,7 @@ public partial class LinePage : UserControl
             pin.Add = row.Add.Trim();
             pin.Thickness = row.Thickness.Trim();
             pin.Color = row.Color.Trim();
+            pin.WireOption = row.WireOption.Trim();
             if (pin.MainIo != -1 && ioMap.TryGetValue(pin.MainIo, out var mainIo))
                 pin.MainIo = mainIo;
             pin.Coupling = pin.Coupling
@@ -438,6 +451,14 @@ public partial class LinePage : UserControl
 
     private void Grid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
     {
+        if (!_loading && e.EditAction == DataGridEditAction.Commit &&
+            e.Column == WireOptionColumn && e.Row.Item is LineRow wireOptionRow &&
+            !string.IsNullOrWhiteSpace(wireOptionRow.Line))
+        {
+            foreach (LineRow peer in Rows.Where(row => string.Equals(row.Line.Trim(),
+                         wireOptionRow.Line.Trim(), StringComparison.OrdinalIgnoreCase)))
+                peer.WireOption = wireOptionRow.WireOption;
+        }
         if (!_loading && e.EditAction == DataGridEditAction.Commit &&
             e.Column == Grid.Columns[5] && e.Row.Item is LineRow thicknessRow)
         {
@@ -549,18 +570,30 @@ public partial class LinePage : UserControl
 
     private void ApplyAutomaticThickness(LineRow changedRow, bool lineChanged)
     {
-        if (_loading || _applyingAutomaticColors) return;
+        if (_loading || _applyingAutomaticColors ||
+            (!lineChanged && string.IsNullOrWhiteSpace(changedRow.Thickness))) return;
+
         _applyingAutomaticColors = true;
         try
         {
+            string wireName = changedRow.Line.Trim();
+            if (wireName.Length == 0)
+            {
+                changedRow.Thickness = "";
+                return;
+            }
+
+            // Limit autofill to this wire so editing another wire leaves cleared cells alone.
+            var matchingRows = Rows.Where(row =>
+                row.Line.Trim().Equals(wireName, StringComparison.OrdinalIgnoreCase)).ToList();
             // Reuse the same wire-name matching and connector priority as colors.
-            var pins = Rows.Select(row => new Pin
+            var pins = matchingRows.Select(row => new Pin
             {
                 Io = row.Io, Connector = row.Connector, Line = row.Line,
                 Color = row.Thickness
             }).ToList();
-            ModelLogic.ApplyAutomaticWireColors(pins, Rows.IndexOf(changedRow), lineChanged);
-            for (int i = 0; i < Rows.Count; i++) Rows[i].Thickness = pins[i].Color;
+            ModelLogic.ApplyAutomaticWireColors(pins, matchingRows.IndexOf(changedRow), lineChanged);
+            for (int i = 0; i < matchingRows.Count; i++) matchingRows[i].Thickness = pins[i].Color;
         }
         finally { _applyingAutomaticColors = false; }
     }

@@ -107,6 +107,7 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTextColumn x:Name="WireOptionColumn" Header="OPTION DÂY" Binding="{Binding WireOption, UpdateSourceTrigger=PropertyChanged}" Width="105"/>
             </DataGrid.Columns>
         </DataGrid>
     </Grid>
