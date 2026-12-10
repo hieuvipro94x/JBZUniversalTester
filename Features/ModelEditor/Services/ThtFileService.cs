@@ -1562,7 +1562,22 @@ public static class ThtFileService
     {
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n'); var sections = normalized.Split("\n\n", StringSplitOptions.None).ToList(); while (sections.Count > 0 && string.IsNullOrWhiteSpace(sections[^1])) sections.RemoveAt(sections.Count - 1); if (sections.Count < 4) throw new ThtFormatException($"THT thiếu 4 bảng Product/Connector/Pin/Wire (tìm thấy {sections.Count}).");
         List<List<string>> Rows(string s) { var r = new List<List<string>>(); foreach (var line in s.Split('\n')) { if (line.Length == 0) continue; var cols = line.Split('\t').ToList(); if (cols.Count > 0 && cols[^1] == "") cols.RemoveAt(cols.Count - 1); r.Add(cols); } return r; }
-        var pr = Rows(sections[0]); var cr = Rows(sections[1]); var pir = Rows(sections[2]); var wr = Rows(sections[3]); if (pr.Count < 2) throw new ThtFormatException("Bảng Product không có dòng dữ liệu."); return new(pr.Skip(1).Select(r => Fit(r, ProductHeaders.Length)).ToList(), cr.Skip(1).Select(r => Fit(r, ConnectorHeaders.Length)).ToList(), pir.Skip(1).Select(r => Fit(r, PinHeaders.Length)).ToList(), wr.Skip(1).Select(r => Fit(r, WireHeaders.Length)).ToList());
+        var pr = Rows(sections[0]); var cr = Rows(sections[1]); var pir = Rows(sections[2]); var wr = Rows(sections[3]);
+        var products = pr.Skip(1).Select(r => Fit(r, ProductHeaders.Length)).ToList();
+        if (products.Count == 0)
+        {
+            // A native blank template can have the four headers and no data rows.
+            static bool HeaderOnly(List<List<string>> rows, string[] expected, int requiredColumns) =>
+                rows.Count == 1 && rows[0].Count >= requiredColumns &&
+                rows[0].Take(requiredColumns).Select(value => value.Replace(" ", "").Normalize(NormalizationForm.FormKC))
+                    .SequenceEqual(expected.Take(requiredColumns).Select(value => value.Replace(" ", "").Normalize(NormalizationForm.FormKC)));
+            if (!HeaderOnly(pr, ProductHeaders, 5) || !HeaderOnly(cr, ConnectorHeaders, 3) ||
+                !HeaderOnly(pir, PinHeaders, 4) || !HeaderOnly(wr, WireHeaders, 4))
+                throw new ThtFormatException("Bảng Product không có dòng dữ liệu.");
+            products.Add(Fit([], ProductHeaders.Length));
+        }
+        return new(products, cr.Skip(1).Select(r => Fit(r, ConnectorHeaders.Length)).ToList(),
+            pir.Skip(1).Select(r => Fit(r, PinHeaders.Length)).ToList(), wr.Skip(1).Select(r => Fit(r, WireHeaders.Length)).ToList());
     }
 
     private static byte[] BuildCompoundFile(byte[] contents, byte[] summary)

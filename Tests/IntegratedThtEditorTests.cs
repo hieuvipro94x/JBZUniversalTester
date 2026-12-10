@@ -197,6 +197,53 @@ internal static partial class Program
                 Assert(kindHint.Visibility == Visibility.Visible && blankBase.ReadData().Kind == "" && !page.HasUnsavedChanges,
                     "Deleting input restores the hint immediately without storing the sample");
                 await page.OpenPathAsync(path);
+                string headers = "검사\t파트번호\tＥＣＯ\tＡＬＣ\t파트명\n\n" +
+                    "번 호\t커넥터\t핀 수\n\n커넥터\t선이름\tＩ／Ｏ\t핀번호\n\n선이름\t선연결\t굵기\t색깔";
+                string blankPath = Path.Combine(root, "BLANK.tht");
+                byte[] blankBytes = BuildMinimalThtFile(headers);
+                using (var modelStream = new MemoryStream())
+                {
+                    using (var writer = new BinaryWriter(modelStream, System.Text.Encoding.UTF8, leaveOpen: true))
+                    {
+                        writer.Write(4096u - 8); writer.Write(4096u - 102);
+                        writer.Write(0u); writer.Write(ThtFileService.ThtToken);
+                        foreach (byte[] value in new[] { System.Text.Encoding.ASCII.GetBytes(ThtFileService.ThtVersion),
+                                     System.Text.Encoding.GetEncoding(949).GetBytes(headers) })
+                        {
+                            writer.Write(checked((byte)value.Length));
+                            writer.Write(value);
+                        }
+                    }
+                    modelStream.ToArray().CopyTo(blankBytes, 1536);
+                }
+                File.WriteAllBytes(blankPath, blankBytes);
+                Assert(ThtFileService.Load(blankPath).Pins.Count == 0, "A native header-only THT loads without IO");
+                var confirm = typeof(ThtEditorPage).GetProperty("ConfirmBlankThtOpen", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var blankEditor = new ThtEditorPage();
+                int prompts = 0;
+                bool accept = false;
+                confirm.SetValue(blankEditor, (Func<string, bool>)(message =>
+                {
+                    prompts++;
+                    Assert(message.Contains("BLANK.tht") && message.Contains("I/O"), "The confirmation identifies the file and missing IO");
+                    return accept;
+                }));
+                await blankEditor.OpenPathAsync(path);
+                var pathText = (TextBox)blankEditor.FindName("PathText");
+                await blankEditor.OpenPathAsync(blankPath);
+                Assert(prompts == 1 && pathText.Text == path && !blankEditor.HasUnsavedChanges,
+                    "Declining a blank THT keeps the existing document");
+                accept = true;
+                await blankEditor.OpenPathAsync(blankPath);
+                Assert(prompts == 2 && pathText.Text == blankPath && !blankEditor.HasUnsavedChanges &&
+                    File.ReadAllBytes(blankPath).SequenceEqual(blankBytes),
+                    "Accepting a native blank THT opens it without changing the file");
+                string zeroPath = Path.Combine(root, "ZERO.tht");
+                File.WriteAllBytes(zeroPath, []);
+                bool rejectedZero = false;
+                try { ThtFileService.Load(zeroPath); }
+                catch (JBZUniversalTester.ModelEditor.Models.ThtFormatException) { rejectedZero = true; }
+                Assert(rejectedZero, "A zero-byte file is not a native THT template");
                 Assert(kindHint.Visibility == Visibility.Collapsed, "Loaded THT fields keep their actual values without new-file hints");
                 var canvas = (FrameworkElement)page.FindName("EditorCanvas");
                 Assert(canvas.Width == 1224 && canvas.Height == 900 &&

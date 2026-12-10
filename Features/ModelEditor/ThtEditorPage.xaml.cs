@@ -30,6 +30,7 @@ public partial class ThtEditorPage : UserControl
     public event Func<Task>? RequestClose;
     public bool IsBusy => _busy;
     public string? ProtectedModelPath { get; set; }
+    internal Func<string, bool>? ConfirmBlankThtOpen { get; set; }
     public bool HasUnsavedChanges
     {
         get { Commit(); return _changes.HasChanges(_document); }
@@ -177,6 +178,11 @@ public partial class ThtEditorPage : UserControl
             });
             _diskWork = loading;
             var loaded = await loading;
+            if (loaded.Doc.Pins.Count == 0 && !ConfirmOpenWithoutIo(path))
+            {
+                StatusText.Text = "Đã hủy mở THT chưa có I/O.";
+                return;
+            }
             _document = loaded.Doc; _hash = loaded.Hash; _rebuild = false;
             SaveButton.Tag = null;
             _changes.MarkSaved(_document); PathText.Text = Path.GetFullPath(path); RefreshParts(); ShowPage(0);
@@ -189,6 +195,18 @@ public partial class ThtEditorPage : UserControl
             JBZUniversalTester.Services.AsyncFileLogService.Current.Performance(
                 $"THT_PERF phase=OPEN elapsed_ms={Stopwatch.GetElapsedTime(started).TotalMilliseconds:0.###}");
         }
+    }
+
+    private bool ConfirmOpenWithoutIo(string path)
+    {
+        string message = $"File {Path.GetFileName(path)} chưa có I/O được cấu hình. Bạn vẫn muốn mở để chỉnh sửa?";
+        if (ConfirmBlankThtOpen is not null) return ConfirmBlankThtOpen(message);
+        const string title = "THT CHƯA CÓ I/O";
+        Window? owner = Window.GetWindow(this) ?? Application.Current?.MainWindow;
+        var answer = owner is { IsVisible: true }
+            ? MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+            : MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        return answer == MessageBoxResult.Yes;
     }
 
     public async Task<bool> SaveAsync()
