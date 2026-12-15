@@ -79,6 +79,23 @@ public sealed class ProductionSettingsViewModel : ObservableObject
     public LabelSettings ManualLabel { get; private set; } = new();
     public void ResetManualLabel() => ManualLabel = JsonSerializer.Deserialize<LabelSettings>(
         JsonSerializer.SerializeToUtf8Bytes(Settings.Label))!;
+
+    public void ApplySharedLabelTemplate(string templateType, string? template)
+    {
+        if (!_accessSession.Allows(SettingsPermission.Label))
+            throw new UnauthorizedAccessException("Bạn chưa được cấp quyền chỉnh mẫu tem.");
+
+        if (template is null)
+        {
+            BuiltInLabelTemplateStore.ClearOverride(Settings.Label, templateType);
+            BuiltInLabelTemplateStore.ClearOverride(ManualLabel, templateType);
+        }
+        else
+        {
+            BuiltInLabelTemplateStore.SaveOverride(Settings.Label, templateType, template);
+            BuiltInLabelTemplateStore.SaveOverride(ManualLabel, templateType, template);
+        }
+    }
     public bool IsEditingRuntimeModel => _configurationModel is null ||
         (!string.IsNullOrWhiteSpace(_test?.CurrentModelPath) &&
          string.Equals(Path.GetFullPath(_modelPath), Path.GetFullPath(_test.CurrentModelPath), StringComparison.OrdinalIgnoreCase));

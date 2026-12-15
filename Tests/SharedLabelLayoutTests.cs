@@ -1,11 +1,63 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using JBZUniversalTester.Models;
 using JBZUniversalTester.Services;
+using JBZUniversalTester.ViewModels;
+using JBZUniversalTester.Views;
 
 namespace JBZUniversalTester.SelfTests;
 
 internal static partial class Program
 {
+    private static void TestSettingsLabelCoordinateSave()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "JBZ-LabelEditor-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string cfg = Path.Combine(root, "station.cfg");
+        try
+        {
+            OnSettingsDispatcher(async () =>
+            {
+                const string type = LabelSettings.SmallQrTemplate;
+                string original = BuiltInLabelTemplateStore.Load(BuiltInLabelTemplateStore.ReferenceFor(type));
+                string edited = new Regex(@"(?m)^A\d+,\d+,").Replace(original, "A17,23,", 1);
+                Assert(edited != original, "Change an actual label coordinate in the fixture");
+
+                ProductionSettingsViewModel OpenSettings(ProductionSettings settings) => new(
+                    initialSettings: settings, saveSettings: snapshot => ProductionConfigService.SaveLegacyCfg(snapshot, cfg));
+                var persist = typeof(ProductionSettingsPage).GetMethod("PersistSettingsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var vm = OpenSettings(new ProductionSettings { MasterFaultRequiredCount = 0 });
+                var page = new ProductionSettingsPage(null, vm);
+                try
+                {
+                    vm.ManualLabel.PrinterCom = "COM999";
+                    vm.ApplySharedLabelTemplate(type, edited);
+                    Assert(BuiltInLabelTemplateStore.LoadOverride(vm.ManualLabel, type) == edited,
+                        "The applied layout is immediately available to manual preview and print");
+                    Assert(await (Task<bool>)persist.Invoke(page, null)! && page.LastSaveChanged,
+                        "A coordinate-only edit is recognized by the Settings save pipeline");
+                }
+                finally { page.ReleasePageResources(); }
+
+                var reopened = OpenSettings(ProductionConfigService.LoadSavedSettings(cfg));
+                var reopenedPage = new ProductionSettingsPage(null, reopened);
+                try
+                {
+                    Assert(BuiltInLabelTemplateStore.LoadOverride(reopened.Settings.Label, type) == edited &&
+                           BuiltInLabelTemplateStore.LoadOverride(reopened.ManualLabel, type) == edited &&
+                           reopened.Settings.Label.PrinterCom != "COM999",
+                        "Reopening Settings restores the exact coordinates without saving manual printer selection");
+                    reopened.ApplySharedLabelTemplate(type, null);
+                    Assert(await (Task<bool>)persist.Invoke(reopenedPage, null)! &&
+                           BuiltInLabelTemplateStore.LoadOverride(ProductionConfigService.LoadSavedSettings(cfg).Label, type) == "",
+                        "Explicit reset clears the saved override through Settings save");
+                }
+                finally { reopenedPage.ReleasePageResources(); }
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static void TestSharedLabelCoordinates()
     {
         string root = Path.Combine(Path.GetTempPath(), "JBZ-SharedLabel-" + Guid.NewGuid().ToString("N"));

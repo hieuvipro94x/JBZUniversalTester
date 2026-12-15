@@ -557,12 +557,10 @@ public partial class ProductionSettingsPage : UserControl
         if (editor.ShowDialog() != true)
             return;
 
-        if (string.Equals(textBox.Text, defaultTemplate, StringComparison.Ordinal))
-            BuiltInLabelTemplateStore.ClearOverride(_vm.ManualLabel, templateType);
-        else
-            BuiltInLabelTemplateStore.SaveOverride(_vm.ManualLabel, templateType, textBox.Text);
-
-        SetSaveStatus("Mẫu tem chỉ dùng trong phiên in tay hiện tại.", error: false);
+        bool isDefault = string.Equals(textBox.Text.ReplaceLineEndings("\n"),
+            defaultTemplate.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        _vm.ApplySharedLabelTemplate(templateType, isDefault ? null : textBox.Text);
+        SetSaveStatus("Đã áp dụng mẫu tem. Bấm LƯU CÀI ĐẶT để giữ tọa độ.", error: false);
     }
 
     private async void PreviewLabel_Click(object sender, RoutedEventArgs e)
