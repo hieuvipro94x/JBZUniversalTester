@@ -120,7 +120,7 @@ public sealed class LabelPrintService : IAsyncDisposable
             if (request.Profile.Id == LabelSettings.BcwTemplate)
             {
                 ct.ThrowIfCancellationRequested();
-                var prepared = await Task.Run(() => _bcwSerials.Prepare(request, _localClock(), explicitReprint,
+                var prepared = await Task.Run(() => _bcwSerials.Prepare(request, request.BatchPrintDate ?? _localClock(), explicitReprint,
                     productionCapture: productionSnapshot), ct);
                 request = prepared.Request;
                 if (prepared.AlreadySent)

@@ -112,13 +112,21 @@ internal static partial class Program
                 for(int index=0;index<3;index++)
                 {
                     parts.SelectedIndex=index;
-                    var request=await (Task<LabelPrintRequest>)build.Invoke(page,["PREVIEW",1L,null,null,null])!;
+                    var request=await (Task<LabelPrintRequest>)build.Invoke(page,["PREVIEW",1L,null,null,null,null])!;
                     Assert(request.Data.PartNumber==new[]{"D9958-66300","D9958-66200","D9958-66400"}[index] &&
                         request.Data.Eco==new[]{"D9PL","D9P","D9PR"}[index],
                         "Preview/test/batch request builder uses the chosen row, never the first row by default");
                 }
                 parts.SelectedIndex=0;
                 await (Task)typeof(ProductionSettingsPage).GetField("_bcwSummaryTask",flags)!.GetValue(page)!;
+                var sqdz=await (Task<LabelPrintRequest>)build.Invoke(page,["BATCH-PRINT",7000L,null,null,
+                    new LabelSettings { TemplateType=LabelSettings.LargeSqdzTemplate },new DateTime(2026,12,18)])!;
+                Assert(sqdz.Payload.Contains("2612187000WH",StringComparison.Ordinal) &&
+                    sqdz.Data.Barcode=="D9958-66300,SQDZQCI7000",
+                    "Batch SQDZ printed text and Data Matrix use the same selected calendar date");
+                var datePicker=(DatePicker)page.FindName("BatchPrintDatePicker");
+                Assert(datePicker.SelectedDate==DateTime.Today,"Batch date defaults to today");
+                datePicker.SelectedDate=new DateTime(2024,2,29);
                 ((TextBox)page.FindName("BcwQuantityTextBox")).Text="2";
                 ((ComboBox)page.FindName("BatchPrintDelayMsComboBox")).SelectedValue="500";
                 typeof(ProductionSettingsPage).GetMethod("BatchPrintLabel_Click",flags)!.Invoke(page,[page,new System.Windows.RoutedEventArgs()]);
@@ -131,7 +139,7 @@ internal static partial class Program
                 for(int tick=0;tick<400 && (!File.Exists(settings.Label.RawDestination) ||
                     !ReadRawJob().Contains("D9PL00001",StringComparison.Ordinal));tick++) await Task.Delay(5);
                 string firstSent=ReadRawJob();
-                Assert(firstSent.Contains("D9PL00001",StringComparison.Ordinal) && !parts.IsEnabled,
+                Assert(firstSent.Contains("24060D9PL00001",StringComparison.Ordinal) && !parts.IsEnabled && !datePicker.IsEnabled,
                     "The actual batch command sends its first RAW job and locks the selected THT row");
                 settings.Label.BcwVehicleCode="88";settings.Label.BcwPosition="RH";
                 BuiltInLabelTemplateStore.SaveOverride(settings.Label,"BCW",
@@ -140,7 +148,7 @@ internal static partial class Program
                 var sent=ReadRawJob();
                 Assert(firstSent.Contains("b210,16,Q,h4,",StringComparison.Ordinal) &&
                     sent.Contains("b210,16,Q,h4,",StringComparison.Ordinal) && !sent.Contains("b999,99",StringComparison.Ordinal) &&
-                    sent.Contains("D9PL00002",StringComparison.Ordinal) &&
+                    sent.Contains("24060D9PL00002",StringComparison.Ordinal) && datePicker.IsEnabled &&
                     ScalarInt(RuntimePaths.DatabaseFile,"SELECT COUNT(*) FROM BcwPrints WHERE State='Sent';")==2 &&
                     messages.Any(m=>m.Contains("Đã gửi 2 tem BCW",StringComparison.Ordinal)),
                     "Two actual batch sends retain the selected THT identity and captured template despite live settings edits");

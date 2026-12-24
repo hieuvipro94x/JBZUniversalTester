@@ -400,6 +400,9 @@ public sealed record LabelPrintRequest(
     string ExternalHelperArgument,
     string ExternalPrintFile)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime? BatchPrintDate { get; init; }
+
     public string Printer => !string.IsNullOrWhiteSpace(PrinterCom)
         ? PrinterCom.Trim()
         : PrinterName.Trim();

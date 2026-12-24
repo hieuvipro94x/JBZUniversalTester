@@ -127,6 +127,7 @@ public partial class ProductionSettingsPage : UserControl
             LabelPrintModelComboBox.ItemsSource = new[] { current };
             LabelPrintModelComboBox.SelectedItem = current;
         }
+        BatchPrintDatePicker.SelectedDate = DateTime.Today;
         BatchPrintStartLotTextBox.Text = "1";
         BatchPrintEndLotTextBox.Text = "1";
         DataContext = _vm;
@@ -1490,6 +1491,11 @@ public partial class ProductionSettingsPage : UserControl
         return lot;
     }
 
+    private void BatchDate_Invalid(object sender, DatePickerDateValidationErrorEventArgs e)
+    {
+        BatchPrintDatePicker.SelectedDate = null;
+    }
+
     private async void BatchPrintLabel_Click(object sender, RoutedEventArgs e)
     {
         if (Interlocked.Exchange(ref _batchPrintInProgress, 1) != 0)
@@ -1501,6 +1507,17 @@ public partial class ProductionSettingsPage : UserControl
         int printed = 0;
         try
         {
+            if (BatchPrintDatePicker.SelectedDate is not DateTime batchDate)
+            {
+                ShowMessage("Vui lòng chọn ngày in lô hợp lệ.", "IN HÀNG LOẠT", MessageBoxImage.Warning);
+                return;
+            }
+            if ((_vm.ManualLabel.TemplateType is LabelSettings.SmallTemplate or LabelSettings.LargeSqdzTemplate)
+                && batchDate.Year is < 2010 or > 2035)
+            {
+                ShowMessage("Tem SQDZ chỉ hỗ trợ năm 2010 đến 2035.", "IN HÀNG LOẠT", MessageBoxImage.Warning);
+                return;
+            }
             bool bcwBatch = _vm.ManualLabel.TemplateType == LabelSettings.BcwTemplate;
             string startInput = bcwBatch ? "1" : BatchPrintStartLotTextBox.Text;
             string endInput = bcwBatch ? BcwQuantityTextBox.Text : BatchPrintEndLotTextBox.Text;
@@ -1548,6 +1565,7 @@ public partial class ProductionSettingsPage : UserControl
             _batchPrintCts = batchCts;
             LabelPrintModelComboBox.IsEnabled = false;
             LabelPrintModelButton.IsEnabled = false;
+            BatchPrintDatePicker.IsEnabled = false;
             BatchPrintLabelButton.IsEnabled = false;
             BatchStopPrintButton.IsEnabled = true;
             await _labelPartsLoadTask;
@@ -1567,7 +1585,7 @@ public partial class ProductionSettingsPage : UserControl
                 LabelPrintRequest request = await BuildSettingsLabelRequestAsync(
                     "BATCH-PRINT",
                     lot,
-                    model, batchCts.Token, batchLabelSettings);
+                    model, batchCts.Token, batchLabelSettings, batchDate);
                 batchCts.Token.ThrowIfCancellationRequested();
                 lastResult = await _main.Test.PrintSettingsLabelAsync(request, batchCts.Token);
                 if (!lastResult.Printed)
@@ -1631,6 +1649,7 @@ public partial class ProductionSettingsPage : UserControl
                 LabelPrintPartComboBox.IsEnabled = true;
             if (LabelPrintModelButton is not null)
                 LabelPrintModelButton.IsEnabled = true;
+            BatchPrintDatePicker.IsEnabled = true;
             if (BatchPrintLabelButton is not null)
                 BatchPrintLabelButton.IsEnabled = true;
             if (BatchStopPrintButton is not null)
@@ -1655,7 +1674,7 @@ public partial class ProductionSettingsPage : UserControl
 
     private async Task<LabelPrintRequest> BuildSettingsLabelRequestAsync(
         string purpose, long? lotNo = null, ProductModel? loadedModel = null,
-        CancellationToken? cancellationToken = null, LabelSettings? frozenLabelSettings = null)
+        CancellationToken? cancellationToken = null, LabelSettings? frozenLabelSettings = null, DateTime? batchDate = null)
     {
         await _labelPartsLoadTask;
         var partChoice = LabelPrintPartComboBox.SelectedItem as LabelPartChoice;
@@ -1668,7 +1687,7 @@ public partial class ProductionSettingsPage : UserControl
         labelSettings.PreferSelectedTemplate = true;
         CancellationToken token = cancellationToken ?? _pageLifetime.Token;
         return await Task.Run(() => BuildSettingsLabelRequest(purpose, lot,
-            loadedModel ?? LoadSelectedLabelModel(thtPath, partChoice), thtPath, labelSettings), token);
+            loadedModel ?? LoadSelectedLabelModel(thtPath, partChoice), thtPath, labelSettings, batchDate), token);
     }
 
     private LabelPrintRequest BuildSettingsLabelRequest(
@@ -1676,16 +1695,17 @@ public partial class ProductionSettingsPage : UserControl
         long lotNo,
         ProductModel? loadedModel,
         string thtPath,
-        LabelSettings labelSettings)
+        LabelSettings labelSettings, DateTime? batchDate)
     {
         if (string.IsNullOrWhiteSpace(thtPath) || !File.Exists(thtPath))
             throw new FileNotFoundException("Chưa có file THT hiện tại để dựng dữ liệu tem.", thtPath);
 
         ProductModel model = loadedModel ?? LoadSelectedLabelModel(thtPath, null);
         DateTime now = DateTime.Now;
+        DateTime labelTime = batchDate?.Date.Add(now.TimeOfDay) ?? now;
         var history = new TestHistoryRecord
         {
-            Finished = now,
+            Finished = labelTime,
             PartName = model.ProductName,
             PartNumber = model.PartNumber,
             Eco = model.Eco,
@@ -1700,8 +1720,8 @@ public partial class ProductionSettingsPage : UserControl
         LabelPrintRequest request = LabelPrintRequest.Capture(history, model, labelSettings);
         if (request.Profile.Id == LabelSettings.BcwTemplate)
         {
-            long sequence = new BcwSerialStore().Peek(now, request.Data);
-            request = BcwLabelService.Bind(request, now, sequence);
+            long sequence = new BcwSerialStore().Peek(labelTime, request.Data);
+            request = BcwLabelService.Bind(request, labelTime, sequence) with { BatchPrintDate = batchDate };
         }
         return request;
     }
