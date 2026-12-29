@@ -57,10 +57,19 @@ public partial class ThtEditorPage : UserControl
         {
             var rows = ThtFileService.ProductRowsForSave(_document);
             PartPanel.Visibility = rows.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            PartCombo.ItemsSource = rows.Select(r => $"Option {OptionLabel(r[5])}  ·  {r[1]} — {r[4]} | ECO: {r[2]} | ALC: {r[3]}").ToList();
+            var duplicates = rows.GroupBy(row => row[1], StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            PartCombo.ItemsSource = rows.Select((row, index) => new PartItem(index, row[1],
+                duplicates.Contains(row[1]) ? $"{row[1]}  ·  {OptionLabel(row[5])}" : row[1])).ToArray();
             PartCombo.SelectedIndex = _document.SelectedPartIndex;
         }
         finally { _loading = false; }
+    }
+
+    // Keep equal part numbers independently selectable. Only the open list needs a disambiguator.
+    private sealed record PartItem(int Index, string Number, string ListLabel)
+    {
+        public override string ToString() => Number;
     }
 
     private static string OptionLabel(string option) => string.IsNullOrWhiteSpace(option) ? "—" : option;

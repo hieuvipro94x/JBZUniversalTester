@@ -144,6 +144,9 @@ internal static partial class Program
                 });
                 await page.OpenPathAsync(path, productionParts[1].SelectionKey);
                 var combo=(ComboBox)page.FindName("PartCombo");
+                Assert(combo.Items.Cast<object>().Select(item => item.ToString()).SequenceEqual(originalRows.Select(row => row[1])) &&
+                       combo.SelectedItem.ToString() == originalRows[2][1] && combo.Height >= 38,
+                    "The quick selector displays just the part number and has a large click target");
                 Assert(prompts == 1 && rowCount == 3 && previousSelection == 1 && combo.SelectedIndex == 2 &&
                     combo.Items.Count == 3 && !page.HasUnsavedChanges,
                     "The shared picker highlights A but opens the explicitly selected B without edits");
@@ -211,6 +214,14 @@ internal static partial class Program
                 byte[] saved=File.ReadAllBytes(path);
                 combo.SelectedIndex=0;combo.SelectedIndex=1;
                 Assert(!page.HasUnsavedChanges && await page.SaveAsync() && File.ReadAllBytes(path).SequenceEqual(saved),"Switching parts after saving does not trigger another write");
+                typeof(ThtEditorPage).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [0]);
+                ((TextBox)initialBase.FindName("NumberBox")).Text = originalRows[2][1];
+                combo.SelectedIndex = 2;
+                Assert(combo.SelectedItem.ToString() == originalRows[2][1] && initialBase.ReadData().EoNo == "B",
+                    "A repeated number still selects the correct B row");
+                combo.SelectedIndex = 1;
+                Assert(combo.SelectedItem.ToString() == originalRows[2][1] && initialBase.ReadData().EoNo == "A" &&
+                       File.ReadAllBytes(path).SequenceEqual(saved), "The matching A row remains independently selectable without saving");
             });
             var savedDoc=ThtFileService.Load(path);
             for(int i=0;i<3;i++)
