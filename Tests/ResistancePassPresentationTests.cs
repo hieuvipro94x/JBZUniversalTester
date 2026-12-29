@@ -36,26 +36,26 @@ internal static partial class Program
         Call("UpdateProductionResistanceRows", (object)new ResistanceResult[] { r1 });
         Assert(vm.ResistanceDisplayRows[0].ResultText == "PASS" && vm.ResultStatusText == "ĐANG KIỂM TRA",
             "An earlier channel remains live while another resistance channel still needs measurement");
-        bool sawSynchronizedPass = false;
+        bool sawChannelPass = false;
         vm.ResistanceDisplayRows[1].PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ResistanceResult.ValueOhm) ||
                 (e.PropertyName == nameof(ResistanceResult.ResultText) && vm.ResistanceDisplayRows[1].ResultText == "PASS"))
             {
-                Assert(vm.ResultStatusText == "PASS", "Final resistance PASS must never precede the large PASS status");
-                sawSynchronizedPass = true;
+                Assert(vm.ResultStatusText != "PASS", "Only a durable product result may set the large PASS status");
+                sawChannelPass = true;
             }
         };
         Call("UpdateProductionResistanceRows", (object)new ResistanceResult[] { r2 });
-        Assert(sawSynchronizedPass && vm.Resistance[1].ValueOhm == 2.5 && vm.ResultStatusText == "PASS" &&
+        Assert(sawChannelPass && vm.Resistance[1].ValueOhm == 2.5 && vm.ResultStatusText != "PASS" &&
                vm.ResistanceDisplayRows.All(row => row.ResultText == "PASS") && !vm.IsCenterResultVisible,
-            "Final numeric value, final resistance PASS and large PASS appear together before recovery without covering the table");
+            "Final numeric value and channel verdict are visible while the product verdict is pending");
         Call("UpdateProductionResistanceRows", (object)new ResistanceResult[] { r1, r2 });
         Assert(vm.ResistanceDisplayRows.All(row => row.ResultText == "PASS"),
             "Consolidating measured results never flashes the PASS table back to measuring");
         Call("PublishProductionPassPresentation");
-        Assert(sawSynchronizedPass && vm.ResistanceDisplayRows.All(row => row.ResultText == "PASS") && vm.ResultStatusText == "PASS",
-            "Durable commit keeps the already measured PASS presentation");
+        Assert(sawChannelPass && vm.ResistanceDisplayRows.All(row => row.ResultText == "PASS") && vm.ResultStatusText == "PASS",
+            "Durable commit publishes product PASS");
         Call("PrepareResistanceRows", model);
         vm.State = "KIỂM TRA ĐIỆN TRỞ";
         Call("UpdateProductionResistanceRows", (object)new ResistanceResult[] { r1,
@@ -69,7 +69,7 @@ internal static partial class Program
             "Master/manual measurement presentation is unchanged and display synchronization cannot pulse relays");
 
         // Use the real measurement engine to verify the timing boundary: its
-        // callback must publish PASS before the board recovery is even entered.
+        // callback must publish channel results only before the board recovery is even entered.
         foreach (bool passed in new[] { true, false })
         {
             var app = new AppSettings();
@@ -97,7 +97,7 @@ internal static partial class Program
             transport.BeforeReleaseResistance = () =>
             {
                 observedRecovery = true;
-                Assert((live.ResultStatusText == "PASS") == passed && live.ResistanceDisplayRows.All(row => row.Passed == passed) &&
+                Assert(live.ResultStatusText != "PASS" && live.ResistanceDisplayRows.All(row => row.Passed == passed) &&
                        !transport.Commands.Any(command => command.StartsWith("SET:", StringComparison.Ordinal)),
                     "Measured result is visible before recovery, while relay execution remains blocked");
             };

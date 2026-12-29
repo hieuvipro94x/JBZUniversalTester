@@ -47,8 +47,8 @@ internal static partial class Program
                 Call("PrepareResistanceRows", model);
                 Call("UpdateProductionResistanceRows", (object)new ResistanceResult[] {
                     new() { Name = "R1", Channel = 1, ValueOhm = 2, IsStable = true, Passed = true, MeasurementStatus = "PASS" } });
-                Assert(vm.ResultStatusText == "PASS" && events.SequenceEqual(new[] { "STAGEOK" }),
-                    "Final measured PASS starts STAGEOK immediately, before recovery and commit");
+                Assert(vm.ResultStatusText != "PASS" && events.Count == 0,
+                    "Final measured PASS cannot announce product PASS before commit");
             }
             else Call("StartProductionPassSound", false);
             Call("StartProductionPassSound", resistance);

@@ -298,7 +298,9 @@ public sealed record HistorySearchCriteria(
     string CycleId = "",
     string AppVersion = "",
     DateTime? BeforeHistoryAt = null,
-    long? BeforeId = null);
+    long? BeforeId = null,
+    string ExactModelPath = "",
+    string ExactModelName = "");
 
 public sealed record HistorySummary(
     long Total,
@@ -314,7 +316,7 @@ public sealed record HistorySummary(
         : ProductPass * 100d / ProductTotal;
 }
 
-public sealed record HistoryPartOption(string Keyword, string Display)
+public sealed record HistoryPartOption(string Keyword, string Display, string FilePath = "")
 {
     public override string ToString() => Display;
 }

@@ -401,8 +401,14 @@ public partial class LinePage : UserControl
         if (!string.IsNullOrWhiteSpace(WireSearchBox.Text)) _wireSearchTimer.Start();
     }
 
+    private int _previewGeneration;
+    public Task PreviewReady { get; private set; } = Task.CompletedTask;
+
     public void LoadPart(ModelDocument document)
     {
+        int generation = ++_previewGeneration;
+        PreviewReady = Task.CompletedTask;
+        IsEnabled = true;
         _partRows = null;
         ApplyPartFilter();
         LoadData(document.Pins);
@@ -416,15 +422,24 @@ public partial class LinePage : UserControl
         string option = document.Base.EoNo.Trim();
         string optionLabel = option.Length == 0 ? "TRỐNG" : option;
         string partLabel = $"OPTION ĐANG CHỌN · {optionLabel}";
-        PartOptionText.Text = partLabel;
         ShowAllPins.IsChecked = false;
+        _partRows = [];
+        ApplyPartFilter();
+        PreviewReady = LoadPartAsync(document.Clone(), generation, optionLabel, partLabel);
+    }
 
+    private async Task LoadPartAsync(ModelDocument snapshot, int generation, string optionLabel, string partLabel)
+    {
+        IsEnabled = false;
+        PartOptionText.Text = $"{partLabel} · Đang đọc kết nối…";
         try
         {
-            var model = ThtModelParser.PreviewPart(document.SourcePath ?? "Model.tht",
-                ThtFileService.ModelToThtText(document.Clone()), document.SelectedPartIndex);
+            var model = await Task.Run(() => ThtModelParser.PreviewPart(snapshot.SourcePath ?? "Model.tht",
+                ThtFileService.ModelToThtText(snapshot), snapshot.SelectedPartIndex));
+            if (generation != _previewGeneration) return;
+            PartOptionText.Text = partLabel;
             var byIo = Rows.ToLookup(row => row.Io);
-            var optionConnectors = document.Connectors.Where(connector => !string.IsNullOrWhiteSpace(connector.Option))
+            var optionConnectors = snapshot.Connectors.Where(connector => !string.IsNullOrWhiteSpace(connector.Option))
                 .Select(connector => connector.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var connections = new Dictionary<LineRow, (HashSet<int> Peers, bool HasOption)>();
 
@@ -469,10 +484,16 @@ public partial class LinePage : UserControl
                 _partRows.Add(row);
             }
         }
-        catch (Exception ex) when (ex is InvalidDataException or ValidationException or ThtFormatException or ThtExportException)
+        catch (Exception ex)
         {
             AsyncFileLogService.Current.Error($"THT Part preview: {ex}");
+            if (generation != _previewGeneration) return;
             PartOptionText.Text = $"{partLabel} · Chưa dựng được kết nối";
+            _partRows = [];
+        }
+        finally
+        {
+            if (generation == _previewGeneration) IsEnabled = true;
         }
 
         ApplyPartFilter();

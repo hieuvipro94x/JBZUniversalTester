@@ -237,6 +237,7 @@ public sealed class WaterProofSerialService : IAsyncDisposable
                 $"[WP] COM state before test port={machine.PortName?.Trim()} baud={machine.BaudRate} " +
                 $"isOpen={SafeIsOpen(port)} readTimeout={port.ReadTimeout} writeTimeout={port.WriteTimeout}");
 
+            int readTimeoutMs = port.ReadTimeout;
             string command = BuildTestCommand(profile);
             RaiseLog($"[WP] RUN #{runNumber} TX {command.Trim()}");
             lock (port)
@@ -278,21 +279,20 @@ public sealed class WaterProofSerialService : IAsyncDisposable
                             return final;
                         }
                     }
+                }
 
-                    // Some leak machines return :RESULT without CR/LF.
-                    // Process it once all six values are present.
+                // A numeric prefix of CH3 may be a valid number on its own. For
+                // devices without a terminator, use the configured port read timeout
+                // as the idle boundary. Always drain new bytes before deciding.
+                if (buffer.Length > 0 && (chunk.Length > 0 || lastRxWatch.ElapsedMilliseconds >= readTimeoutMs))
+                {
                     string pending = buffer.ToString().Trim();
-                    if (HasCompleteUnterminatedResult(pending))
+                    if (CanFinishPendingResult(pending, lastRxWatch.ElapsedMilliseconds, readTimeoutMs))
                     {
-                        buffer.Clear();
-
-                        WaterProofRunResult? final =
-                            ProcessLine(runNumber, pending, profile, progress, progressContext);
-
+                        var final = ProcessLine(runNumber, pending, profile, progress, progressContext);
                         if (final is not null)
                         {
-                            RaiseLog(
-                                $"[WP] RUN #{runNumber} COMPLETE elapsed_ms={runWatch.ElapsedMilliseconds}");
+                            RaiseLog($"[WP] RUN #{runNumber} COMPLETE elapsed_ms={runWatch.ElapsedMilliseconds}");
                             return final;
                         }
                     }
@@ -776,42 +776,13 @@ public sealed class WaterProofSerialService : IAsyncDisposable
     {
         values = [];
 
-        const string prefix = ":RESULT";
-        if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (!line.StartsWith(":RESULT", StringComparison.OrdinalIgnoreCase))
             return false;
-
-        string[] parts = line[prefix.Length..]
-            .Trim()
-            .TrimStart(',')
-            .Split(
-                ',',
-                StringSplitOptions.TrimEntries |
-                StringSplitOptions.RemoveEmptyEntries);
-
-        if (parts.Length < 6)
-        {
-            throw new InvalidDataException(
-                $"RESULT may leak can 6 gia tri, nhan {parts.Length}: {line}");
-        }
-
-        values = new double[6];
-
-        for (int i = 0; i < 6; i++)
-        {
-            if (!double.TryParse(
-                    parts[i],
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out values[i]))
-            {
-                throw new InvalidDataException(
-                    $"RESULT may leak co gia tri khong hop le '{parts[i]}'.");
-            }
-
-            // Keep compatibility with the previous service/UI behavior.
-            values[i] = Math.Abs(values[i]);
-        }
-
+        if (!HasCompleteUnterminatedResult(line))
+            throw new InvalidDataException($"RESULT cần đúng 6 giá trị hữu hạn theo thứ tự kênh: {line}");
+        values = line[":RESULT,".Length..].TrimEnd(',').Split(',')
+            .Select(field => Math.Abs(double.Parse(field, NumberStyles.Float, CultureInfo.InvariantCulture)))
+            .ToArray();
         return true;
     }
 
@@ -819,13 +790,16 @@ public sealed class WaterProofSerialService : IAsyncDisposable
     {
         const string prefix = ":RESULT,";
         if (!line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-        string[] fields = line[prefix.Length..].Split(',', StringSplitOptions.TrimEntries);
-        // A trailing comma is a separator, not the next measurement. Leave
-        // partial data buffered until all six channel values actually arrive.
-        return fields.Length >= 6 && fields.Take(6).All(field =>
+        string data = line[prefix.Length..];
+        if (data.EndsWith(',')) data = data[..^1];
+        string[] fields = data.Split(',', StringSplitOptions.TrimEntries);
+        return fields.Length == 6 && fields.All(field =>
             double.TryParse(field, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) &&
             double.IsFinite(value));
     }
+
+    private static bool CanFinishPendingResult(string line, long idleMs, int readTimeoutMs) =>
+        (line.EndsWith(',') || idleMs >= readTimeoutMs) && HasCompleteUnterminatedResult(line);
 
     private static IEnumerable<string> ExtractCompleteLines(StringBuilder buffer)
     {

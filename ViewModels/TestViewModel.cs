@@ -161,6 +161,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
     private Task? _initializationTask;
 
     private ProductModel? _model;
+    internal ProductModel? CurrentProduct => _model;
     private ILookup<int, PinRecord> _pinsByIoLookup = Array.Empty<PinRecord>().ToLookup(pin => pin.IoNumber);
     private string _state = "CHỜ CHỌN MÃ HÀNG";
     private string _lot = "0";
@@ -449,6 +450,8 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
     // Alias tương thích mã cũ; collection này chứa cả card bật và card tắt.
     public ObservableCollection<BoardCardState> ActiveCards => Cards;
     public BoardCapacity BoardCapacity => _board.Capacity;
+    public string HomeScanRangeText =>
+        $"Quét IO 1–{BoardCapacity.TotalIoCapacity} • {BoardCapacity.ExpansionCardCount}/{_productionSettings.ExpansionCardCount} card cấu hình";
     public string BoardCapacityText =>
         $"{BoardCapacity.ExpansionCardCount} CARD " +
         $"({BoardCapacity.StartCardNumber}-{BoardCapacity.ScanCardCount}) / " +
@@ -2000,7 +2003,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
     {
         bool jigEnabled = _productionSettings.JigEjectRelayEnabled;
         bool markingEnabled = _productionSettings.PassMarkingRelayEnabled;
-        int wiringMode = ProductionConfigService.GetRelayWiringModeForPath(_productionSettings, _model?.SourcePath);
+        int wiringMode = ProductionConfigService.GetRelayWiringModeForPath(_productionSettings, _model?.SourcePath, _model);
         int jigRelay = wiringMode == 1 ? 2 : 1;
         int markingRelay = wiringMode == 1 ? 1 : 2;
 
@@ -2016,7 +2019,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
 
     private string FaultJigRelayText()
     {
-        int relay = ProductionConfigService.GetRelayWiringModeForPath(_productionSettings, _model?.SourcePath) == 1 ? 2 : 1;
+        int relay = ProductionConfigService.GetRelayWiringModeForPath(_productionSettings, _model?.SourcePath, _model) == 1 ? 2 : 1;
         int pulseMs = relay == 2
             ? _productionSettings.Relay2MarkingPulseMs
             : _productionSettings.Relay1JigPulseMs;
@@ -2923,7 +2926,6 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
         if (generation != Volatile.Read(ref _modelLoadGeneration))
             return null;
 
-        _productionSettings.LastThtPartKey = JBZUniversalTester.Views.PartSelectionWindow.PartKey(model);
         BeginModelTransition(generation);
         try
         {
@@ -2944,6 +2946,29 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
             ScheduleModelScanReconcile(generation);
         else
             CompleteModelTransition(generation, "BoardDisconnected");
+
+        if (_startupNeedsPartSelection)
+        {
+            _startupNeedsPartSelection = false;
+            BoardRecoveryNotice = string.Empty;
+            if (_startupBoardRecovery is { } recovery)
+            {
+                _boardRestartRemovalRequired = 1;
+                _boardRestartEmptyFrames = 0;
+                await PersistSelectedModelPathAsync(fullPath);
+                try
+                {
+                    await Task.Run(() => new TestHistoryStore(ResolveHistoryDatabasePath(_productionSettings))
+                        .AcceptBoardFaultCheckpoint(recovery.CycleId));
+                }
+                catch (Exception ex)
+                {
+                    AsyncFileLogService.Current.Error($"Unable to acknowledge startup recovery: {ex}");
+                    BoardRecoveryNotice = "Chưa xác nhận được mốc khôi phục. Kiểm tra dữ liệu lịch sử trước khi khởi động lại.";
+                }
+                if (generation != Volatile.Read(ref _modelLoadGeneration)) return null;
+            }
+        }
 
         StartupPerformanceTrace.Mark("T10 MODEL_UI_READY");
         State = _board.IsConnected && !IsDeviceFault
@@ -3032,6 +3057,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
     private sealed record PreparedStartupModel(ProductModel Model, TestEngine.PreparedModelState Prepared,
         string FullPath, int Generation);
     private Task<PreparedStartupModel?>? _startupModelPreparationTask;
+    private bool _startupNeedsPartSelection;
 
     // Parsing/building immutable topology is safe during board handshake. Only
     // LoadLastTestedModelAsync commits it, after InitializeHardwareAsync finishes.
@@ -3075,10 +3101,13 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
                 }
                 long parseStarted = Stopwatch.GetTimestamp();
                 IReadOnlyList<ProductModel> candidates = _modelParser.LoadAll(fullPath);
-                ProductModel parsed = candidates.FirstOrDefault(candidate =>
-                        JBZUniversalTester.Views.PartSelectionWindow.PartKey(candidate)
-                            .Equals(partKey, StringComparison.OrdinalIgnoreCase))
-                    ?? candidates[0];
+                ProductModel? parsed = Views.PartSelectionWindow.ResolveSavedPart(candidates, partKey);
+                if (parsed is null)
+                {
+                    _startupNeedsPartSelection = true;
+                    AddLog("Không xác định duy nhất Part/Option đã lưu. Hãy chọn lại mã hàng.");
+                    return null;
+                }
                 ModelFileIdentityService.Capture(parsed, fullPath);
                 double parseMs = Stopwatch.GetElapsedTime(parseStarted).TotalMilliseconds;
                 AsyncFileLogService.Current.Performance(
@@ -3106,12 +3135,16 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
         {
             State = "ĐANG TẢI MODEL GẦN NHẤT";
             PreparedStartupModel? startup = await GetStartupModelPreparation();
-            if (startup is null || Volatile.Read(ref _shutdownStarted) != 0) return;
+            if (Volatile.Read(ref _shutdownStarted) != 0) return;
+            if (startup is null)
+            {
+                if (_startupNeedsPartSelection && _model is null)
+                    BoardRecoveryNotice = "Part/Option đã lưu không còn khớp. Chọn lại file THT và Part cần kiểm tra.";
+                return;
+            }
             int generation = startup.Generation;
             if (generation == Volatile.Read(ref _modelLoadGeneration) && _model is null)
             {
-                _productionSettings.LastThtPartKey =
-                    JBZUniversalTester.Views.PartSelectionWindow.PartKey(startup.Model);
                 SetModel(startup.Model, startup.Prepared);
                 NotifyDiscardConfiguration(startup.Model, generation, deferred: true);
                 StartupPerformanceTrace.Mark("T10 MODEL_UI_READY");
@@ -6803,6 +6836,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
 
         Raise(nameof(BoardCapacity));
         Raise(nameof(BoardCapacityText));
+        Raise(nameof(HomeScanRangeText));
     }
 
     private void UpdateProbeCardActivity(IReadOnlyList<int> ios)
@@ -7408,6 +7442,15 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
         }
 
         bool ioMappingMode = IsIoMappingMode;
+
+        if (!ioMappingMode && ProductionConfigService.NeedsResistanceSetup(_productionSettings, _model))
+        {
+            State = "CHƯA XÁC NHẬN CẤU HÌNH ĐIỆN TRỞ";
+            await InvokeUiAsync(() => LocalizedMessageBox.Show(TestViewLanguage, Application.Current?.MainWindow,
+                "Mã hàng này chưa có cấu hình điện trở riêng. Mở Cài đặt, kiểm tra R1–R10 và lưu. Nếu không cần đo, lưu với tất cả kênh đã tắt.",
+                "KIỂM TRA ĐIỆN TRỞ", MessageBoxButton.OK, MessageBoxImage.Warning));
+            return;
+        }
 
         // Production result phải có SQLite writable trước khi ARM. IO Mapping
         // không ghi kết quả production nên vẫn được phép dùng để chẩn đoán bo.
@@ -10170,37 +10213,13 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
         }
     }
 
-    private void UpdateProductionResistanceRows(IReadOnlyList<ResistanceResult> results)
-    {
-        foreach (ResistanceResult result in results)
-        {
-            ResistanceResult? row = Resistance.FirstOrDefault(item => item.Channel == result.Channel &&
-                string.Equals(item.Name, result.Name, StringComparison.OrdinalIgnoreCase));
-            bool allMeasuredPass = row is not null && result.Passed && result.IsStable &&
-                Resistance.Count == ResistanceMeasurementPlan.BuildEnabledSteps(_productionSettings).Count &&
-                Resistance.All(item => ReferenceEquals(item, row) || (item.Passed && item.IsStable));
-            if (allMeasuredPass && _cycleActive && MasterApproved &&
-                IsRuntimeMode(RuntimeMode.Production) && CurrentProductionPhase == ProductionPhase.Resistance &&
-                _cycleContinuityCompletedAt.HasValue && !_engine.HasWiringFault &&
-                !IsDeviceFault && !IsPersistenceFault && !IsProbeOwningProductionPresentation() &&
-                (!IsWaterProofEnabledForCurrentModel() || Volatile.Read(ref _preContinuityWaterProofPassed) != 0))
-            {
-                // Measured PASS is visible immediately, before route recovery.
-                // Lifecycle phase, persistence, printing and relays are untouched.
-                // Set the header before publishing the final numeric row so both
-                // bindings paint PASS within this same measurement callback.
-                State = "PASS";
-                StartProductionPassSound(resistancePassed: true);
-            }
-            UpdateResistanceRows([result]);
-        }
-    }
+    // A channel PASS is not the product verdict. Publish the latter only after
+    // final interlocks and a successful transaction in RecordCompletedProductAsync.
+    private void UpdateProductionResistanceRows(IReadOnlyList<ResistanceResult> results) =>
+        UpdateResistanceRows(results);
 
     private void PublishProductionPassPresentation()
     {
-        // Durable product PASS confirms the earlier measured presentation.
-        // Printing, counters and relays still wait for this commit path.
-        // Resistance PASS audio can already be playing during route recovery.
         State = "PASS";
     }
 
@@ -10360,7 +10379,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
     {
         _waterProofProfile = preparedProfile ?? ProductionConfigService.GetWaterProofProfileForPath(
             _productionSettings,
-            CurrentModelPath ?? _model?.SourcePath);
+            CurrentModelPath ?? _model?.SourcePath, _model);
         Interlocked.Exchange(
             ref _waterProofRetestConnectorState,
             (int)WaterProofRetestConnectorState.Inactive);
@@ -12255,6 +12274,9 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
 
     private void RefreshProductionUiSettings()
     {
+        if (_model is not null)
+            _productionSettings.ResistanceChannels = ProductionConfigService.GetResistanceProfileForPath(
+                _productionSettings, _model.SourcePath, _model);
         _lotSequence.RefreshActiveProduct();
         if (_model is not null)
             ProductionConfigService.ApplyProductLabelTemplate(_productionSettings, ProductionConfigService.GetLotProductKey(_model));
@@ -12278,6 +12300,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
         Raise(nameof(ShowConnector));
         Raise(nameof(BoardCapacity));
         Raise(nameof(BoardCapacityText));
+        Raise(nameof(HomeScanRangeText));
         Raise(nameof(WaterProofPortText));
         RaiseHomeEquipmentPresentation();
         Raise(nameof(ProbeReplacementThreshold));
@@ -12296,7 +12319,7 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
 
         // Reject an invalid external assignment before replacing the current runtime model.
         var preparedLeakProfile = ProductionConfigService.GetWaterProofProfileForPath(
-            _productionSettings, ResolveOptionalModelPath(model.SourcePath));
+            _productionSettings, ResolveOptionalModelPath(model.SourcePath), model);
 
         // Đổi mã hàng phải hủy sạch chu trình cũ trước khi thay _model; nếu
         // không một task PASS/FAIL cũ hoàn thành muộn có thể cộng sản lượng
@@ -12414,12 +12437,15 @@ public sealed partial class TestViewModel : ObservableObject, IProductionPresent
 
         CurrentModelPath = ResolveOptionalModelPath(model.SourcePath);
         if (!string.IsNullOrWhiteSpace(CurrentModelPath))
+        {
             _productionSettings.LastThtPath = CurrentModelPath;
+            _productionSettings.LastThtPartKey = model.SelectionKey;
+        }
 
         _productionSettings.ResistanceChannels =
             ProductionConfigService.GetResistanceProfileForPath(
                 _productionSettings,
-                CurrentModelPath ?? model.SourcePath);
+                CurrentModelPath ?? model.SourcePath, model);
         LoadWaterProofProfileForCurrentModel(preparedLeakProfile);
 
         // Đồng bộ model lên MainWindow ngay cả khi model được tự nạp lúc startup.

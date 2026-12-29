@@ -133,9 +133,13 @@ internal static partial class Program
                 page.UpdateLayout();
                 var lines = (LinePage)((ContentControl)page.FindName("ContentHost")).Content;
                 var grid = (DataGrid)lines.FindName("Grid");
+                combo.SelectedIndex = 1;
+                combo.SelectedIndex = 0;
+                combo.SelectedIndex = 2;
                 foreach (int i in new[] { 2, 1, 0, 2 })
                 {
                     combo.SelectedIndex = i;
+                    await lines.PreviewReady;
                     var expected = productionParts[i].Nets.SelectMany(net => net.IoNumbers).Distinct().Order();
                     var visible = grid.Items.OfType<LineRow>().ToArray();
                     string label = ((TextBlock)lines.FindName("PartOptionText")).Text;

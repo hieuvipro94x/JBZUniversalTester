@@ -88,8 +88,8 @@ internal static partial class Program
             ExecuteSql(db,"DROP TABLE ThtFileIdentities; UPDATE SchemaInfo SET SchemaVersion=9;");
             string before=HistoryDataSnapshot(db); string bPath=Path.Combine(root,"RENAMED.tht");File.Move(aPath,bPath);
             var migrated=new TestHistoryStore(db);
-            Assert(File.Exists(db+".pre-schema-v10.backup") && HistoryDataSnapshot(db)==before,
-                "v9 to v10 migration backs up SQLite and preserves every history/child row unchanged");
+            Assert(File.Exists(db+$".pre-schema-v{TestHistoryStore.CurrentSchemaVersion}.backup") && HistoryDataSnapshot(db)==before,
+                "v9 to current migration backs up SQLite and preserves every history/child row unchanged");
             Assert(RenameTestStats(migrated,RenameTestModel(bPath),now).DailyFail==1 && HistoryDataSnapshot(db)==before,
                 "Legacy model SHA256 and part metadata recover a pure rename without editing original history");
             Assert(ScalarText(db,"PRAGMA integrity_check;")=="ok" &&

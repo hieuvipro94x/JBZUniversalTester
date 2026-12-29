@@ -10,8 +10,12 @@ public partial class ProductionSettingsPage
     public event Func<ProductionSettingsPage, string, Task>? ConfigurationModelRequested;
     public SettingsAccessSession AccessSession => _accessSession;
     private int _configurationSwitchInProgress;
-    public Task<ViewModels.ProductionSettingsViewModel> PrepareConfigurationModelAsync(string path) =>
-        Task.Run(() => _vm.CreateForConfigurationModel(path));
+    private ProductModel? _requestedPart;
+    public Task<ViewModels.ProductionSettingsViewModel> PrepareConfigurationModelAsync(string path)
+    {
+        var selected = _requestedPart;
+        return Task.Run(() => selected is null ? _vm.CreateForConfigurationModel(path) : _vm.CreateForSelectedPart(selected));
+    }
 
     private async void SelectConfigurationModel_Click(object sender, RoutedEventArgs e)
     {
@@ -21,7 +25,28 @@ public partial class ProductionSettingsPage
             (Directory.Exists(Path.GetDirectoryName(_vm.DiscardModelPath)) ? Path.GetDirectoryName(_vm.DiscardModelPath)! : RuntimePaths.ItemDirectory);
         var picker = new ProductPickerWindow(root) { Owner = Window.GetWindow(this) };
         if (picker.ShowDialog() == true && picker.SelectedFilePath is string path)
-            await SelectConfigurationModelAsync(path);
+        {
+            try
+            {
+                var models = await Task.Run(() => new ThtModelParser().LoadAll(path));
+                if (IsReleased) return;
+                if (models.Count > 1)
+                {
+                    var parts = new PartSelectionWindow(models, _vm.ProfileModel?.SelectionKey ?? "")
+                        { Owner = Window.GetWindow(this) };
+                    if (parts.ShowDialog() != true || parts.SelectedModel is null) return;
+                    _requestedPart = parts.SelectedModel;
+                }
+                else _requestedPart = models[0];
+                await SelectConfigurationModelAsync(path);
+            }
+            catch (Exception ex)
+            {
+                AsyncFileLogService.Current.Error($"Settings Part selection: {ex}");
+                if (!IsReleased) ShowMessage(ex.Message, "CHỌN PART", MessageBoxImage.Warning);
+            }
+            finally { _requestedPart = null; }
+        }
     }
 
     public async Task<bool> SelectConfigurationModelAsync(string path, Func<bool?>? confirmUnsaved = null)
@@ -30,7 +55,8 @@ public partial class ProductionSettingsPage
             _vm.IsManualOperationRunning || Interlocked.CompareExchange(ref _configurationSwitchInProgress, 1, 0) != 0) return false;
         try
         {
-            if (!string.IsNullOrWhiteSpace(_vm.DiscardModelPath) &&
+            if ((_requestedPart is null || _requestedPart.SelectionKey == _vm.ProfileModel?.SelectionKey) &&
+                !string.IsNullOrWhiteSpace(_vm.DiscardModelPath) &&
                 string.Equals(Path.GetFullPath(path), Path.GetFullPath(_vm.DiscardModelPath), StringComparison.OrdinalIgnoreCase)) return true;
             if (!File.Exists(path)) throw new FileNotFoundException("Không tìm thấy file THT đã chọn.", path);
             CommitPendingEditorValues(); SyncCompatibilityFields();

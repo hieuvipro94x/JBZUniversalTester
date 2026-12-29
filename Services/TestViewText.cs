@@ -56,6 +56,9 @@ public static class TestViewText
         ["LỖI THIẾT BỊ / HỆ THỐNG"] = "장비 / 시스템 오류", ["LỖI CHƯA PHÂN LOẠI"] = "미분류 오류",
         ["KIỂM TRA KÍN NƯỚC KHÔNG ĐẠT"] = "기밀 검사 불합격", ["THÁO CONNECTOR LEAK"] = "기밀 검사 커넥터를 탈거하세요",
         ["LẮP LẠI CONNECTOR LEAK"] = "기밀 검사 커넥터를 다시 장착하세요", ["ĐANG TEST LEAK"] = "기밀 검사 중",
+        ["CHƯA XÁC NHẬN CẤU HÌNH ĐIỆN TRỞ"] = "저항 설정 확인 필요",
+        ["Mã hàng này chưa có cấu hình điện trở riêng. Mở Cài đặt, kiểm tra R1–R10 và lưu. Nếu không cần đo, lưu với tất cả kênh đã tắt."] =
+            "이 제품의 저항 설정이 없습니다. 설정에서 R1–R10을 확인하고 저장하세요. 측정이 필요 없으면 모든 채널을 끄고 저장하세요.",
         ["KIỂM TRA ĐIỆN TRỞ"] = "저항 검사 중", ["ĐANG CHUẨN BỊ ĐO ĐIỆN TRỞ"] = "저항 측정 준비 중",
         ["LỖI BO D2XX"] = "D2XX 보드 오류", ["KHỞI ĐỘNG LẠI PHẦN MỀM"] = "프로그램을 다시 시작하세요",
         ["LỖI LƯU DỮ LIỆU"] = "데이터 저장 오류", ["DỪNG KIỂM TRA"] = "검사를 중지하세요",

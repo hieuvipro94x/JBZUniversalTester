@@ -280,13 +280,16 @@ public partial class HistoryPage : UserControl
         string result = (ResultComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "ALL";
         string inspectionType =
             (InspectionTypeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? string.Empty;
+        var file = PartComboBox.SelectedItem as HistoryPartOption;
         return new HistorySearchCriteria(
             from,
             to,
             lot,
-            PartComboBox.SelectedValue?.ToString()?.Trim() ?? string.Empty,
+            string.Empty,
             result,
-            InspectionType: inspectionType);
+            InspectionType: inspectionType,
+            ExactModelPath: file?.FilePath ?? "",
+            ExactModelName: file?.FilePath.Length == 0 ? file.Keyword : "");
     }
 
     private async void ExportCsv_Click(object sender, RoutedEventArgs e) => await ExportAsync(false);

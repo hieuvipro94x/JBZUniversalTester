@@ -28,9 +28,10 @@ internal static partial class Program
             Assert(Directory.Exists(Path.Combine(a, "ThtBackups")), "Saving retains backups until application exit");
             cleanup.CleanupAsync().GetAwaiter().GetResult();
             cleanup.CleanupAsync().GetAwaiter().GetResult();
-            Assert(!Directory.Exists(Path.Combine(a, "ThtBackups")) && !Directory.Exists(Path.Combine(b, "ThtBackups")) &&
-                   Directory.Exists(Path.Combine(untouched, "ThtBackups")),
-                "Shutdown removes entire tracked backup folders, including old files, and leaves unrelated folders alone");
+            foreach (string parent in new[] { a, b, untouched })
+                Assert(File.ReadAllText(Path.Combine(parent, "ThtBackups", "old", "original.tht")) == "old" &&
+                       File.ReadAllText(Path.Combine(parent, "ThtBackups", "deleted.tht")) == "archived",
+                    "Shutdown retains both historical versions and archived products in every folder");
             foreach (string parent in new[] { a, b, untouched })
                 Assert(File.ReadAllText(Path.Combine(parent, "current.tht")) == "saved-current" &&
                        File.ReadAllText(Path.Combine(parent, "current.tht.leak.json")) == "leak-current" &&

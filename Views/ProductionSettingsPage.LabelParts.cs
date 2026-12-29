@@ -13,7 +13,7 @@ public partial class ProductionSettingsPage
     private Task _bcwSummaryTask = Task.CompletedTask;
     private sealed record LabelPartChoice(int Index, string Signature, string Display);
     private static string LabelPartSignature(ProductModel m) =>
-        string.Join("\u001f", m.PartNumber, m.ProductName, m.Eco, m.Nco, m.Alc);
+        m.SelectionKey;
 
     private async Task LoadLabelPrintPartsAsync(string path)
     {
@@ -26,11 +26,12 @@ public partial class ProductionSettingsPage
         {
             var choices = await Task.Run(() => new ThtModelParser().LoadAll(path)
                 .Select((m, index) => new LabelPartChoice(index, LabelPartSignature(m),
-                    $"{m.PartNumber}  •  ECO: {m.Eco}  •  ALC: {m.Alc}  •  {m.ProductName}")).ToArray(), _pageLifetime.Token);
+                    $"{m.PartNumber}  •  Option: {m.Option}  •  ECO: {m.Eco}  •  ALC: {m.Alc}  •  {m.ProductName}")).ToArray(), _pageLifetime.Token);
             if (IsReleased || generation != _labelPartsGeneration) return;
             LabelPrintPartComboBox.ItemsSource = choices;
             LabelPrintPartComboBox.SelectedItem = choices.FirstOrDefault(c => c.Signature == previous) ??
-                choices.FirstOrDefault(c => c.Display.StartsWith((_main?.Test.PartNumber ?? "") + "  •", StringComparison.Ordinal)) ?? choices.FirstOrDefault();
+                choices.FirstOrDefault(c => c.Signature == _vm.ProfileModel?.SelectionKey) ??
+                (choices.Length == 1 ? choices[0] : null);
             LabelPrintPartComboBox.IsEnabled = Volatile.Read(ref _batchPrintInProgress) == 0;
         }
         catch (OperationCanceledException) when (_pageLifetime.IsCancellationRequested) { }

@@ -254,7 +254,7 @@ public partial class ThtEditorPage : UserControl
                 SavedPaths.Add(Path.GetFullPath(target)); HasCatalogChanges = true;
                 PathText.Text = target; ShowPage(_page);
             }
-            StatusText.Text = "ĐÃ LƯU THT — ThtBackups sẽ tự xóa khi thoát phần mềm.";
+            StatusText.Text = "ĐÃ LƯU THT — Bản sao trong ThtBackups được giữ sau khi thoát.";
             SaveButton.Tag = "Saved";
             return true;
         }

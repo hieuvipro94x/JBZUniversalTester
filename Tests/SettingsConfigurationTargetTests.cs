@@ -107,7 +107,9 @@ internal static partial class Program
             try
             {
                 string a = Path.Combine(root, "A.tht"), b = Path.Combine(root, "B.tht"), c = Path.Combine(root, "C.tht");
-                foreach (string path in new[] { a, b, c }) File.Copy(Path.Combine(Environment.CurrentDirectory, "Tests", "Fixtures", "MultiPartOptions.tht"), path);
+                // LOT and template belong to a PartNumber. Use a different Part for C.
+                CreateDiscardSettingsTht(root, "C");
+                foreach (string path in new[] { a, b }) File.Copy(Path.Combine(Environment.CurrentDirectory, "Tests", "Fixtures", "MultiPartOptions.tht"), path);
                 ProductionSettings? saved = null;
                 var settings = new ProductionSettings { LastThtPath = a, LotNo = 321 };
                 settings.Label.TemplateType = LabelSettings.LargeTemplate;
@@ -129,14 +131,19 @@ internal static partial class Program
                 await target.SaveAsync();
                 Assert(saved is not null && saved.LastThtPath == a && saved.LotNo == 321 && saved.Label.TemplateType == LabelSettings.LargeTemplate && !saved.ResistanceChannels[0].Enabled,
                     $"Saving B preserves station startup, legacy LOT, label and resistance fallbacks: {saved?.LastThtPath}, {saved?.LotNo}, {saved?.Label.TemplateType}, {saved?.ResistanceChannels[0].Enabled}");
-                Assert(ProductionConfigService.GetResistanceProfileForPath(saved!, b)[0].MinOhm == 100 &&
-                       ProductionConfigService.GetWaterProofProfileForPath(saved!, b).PressTimeMs == 4567 &&
-                       ProductionConfigService.GetRelayWiringModeForPath(saved!, b) == 1 &&
+                var selectedPart = new ThtModelParser().Load(b);
+                Assert(ProductionConfigService.GetResistanceProfileForPath(saved!, b, selectedPart)[0].MinOhm == 100 &&
+                       ProductionConfigService.GetWaterProofProfileForPath(saved!, b, selectedPart).PressTimeMs == 4567 &&
+                       ProductionConfigService.GetRelayWiringModeForPath(saved!, b, selectedPart) == 1 &&
                        ProductionConfigService.GetRelayWiringModeForPath(saved!, a) == 0,
                     "B resistance, Leak and relay overrides persist separately from A");
                 var reopened = target.CreateForConfigurationModel(b);
                 Assert(reopened.Settings.Label.TemplateType == LabelSettings.SmallQrTemplate && reopened.Settings.LotNo == 7000 && reopened.ResistanceChannels[0].Enabled,
                     "Reopening B restores its saved label, LOT and resistance editors");
+                var samePart = target.CreateForConfigurationModel(a);
+                Assert(samePart.Settings.LotNo == 7000 && !samePart.ResistanceChannels[0].Enabled &&
+                       !samePart.WaterProof.Enabled && samePart.Settings.RelayWiringMode == 0,
+                    "The same Part keeps its LOT across files, while these files do not share measurement or wiring edits");
                 var next = target.CreateForConfigurationModel(c);
                 Assert(next.Settings.LotNo != 7000 && !next.ResistanceChannels[0].Enabled,
                     "A new target cannot inherit B's LOT or resistance edits");

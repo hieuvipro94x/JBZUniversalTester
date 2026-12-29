@@ -60,7 +60,7 @@ internal static partial class Program
                            bar.ActualWidth > 0 && bar.ActualHeight == 6 &&
                            Math.Abs(bar.ActualWidth - progressPanel.ActualWidth) <= 1 &&
                            barOrigin.Y + bar.ActualHeight <= progressPanel.ActualHeight + 1,
-                        "Startup status, percent and progress fit the right column without clipping: " + message);
+                        $"Splash bounds {message} stage={stageOrigin} {stage.RenderSize}/{stage.DesiredSize}, percent={percentOrigin} {percent.RenderSize}, bar={barOrigin} {bar.RenderSize}, panel={progressPanel.RenderSize}");
                 }
                 var viewport = (Viewbox)splash.Content;
                 var design = (Border)splash.FindName("RootBorder");

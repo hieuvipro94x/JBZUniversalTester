@@ -166,6 +166,22 @@ public sealed class BcwSerialStore
         AsyncFileLogService.Current.Application($"BCW_STATE cycle={cycleId} state={state} message={message}");
     }
 
+    public LabelPrintRequest? LatestFor(DateTime date, LabelPrintData selected)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT RequestJson FROM BcwPrints WHERE Scope=$Scope
+                AND json_extract(RequestJson,'$.Data.PartNumber')=$Part
+                AND json_extract(RequestJson,'$.Data.BcwPosition')=$Position
+            ORDER BY (State='Sent'),UpdatedAt DESC,Serial DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$Scope", Scope(date, selected));
+        command.Parameters.AddWithValue("$Part", selected.PartNumber);
+        command.Parameters.AddWithValue("$Position", selected.BcwPosition);
+        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<LabelPrintRequest>(json) : null;
+    }
+
     public LabelPrintRequest? Latest(bool pendingOnly = false)
     {
         using var connection = Open();

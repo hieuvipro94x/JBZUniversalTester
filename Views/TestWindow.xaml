@@ -568,7 +568,7 @@
                         <Border Background="{Binding WireColorBrush}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}" Padding="0"
-                                SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                SnapsToDevicePixels="True" UseLayoutRounding="False">
                             <ContentPresenter Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               Margin="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"

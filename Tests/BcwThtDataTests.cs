@@ -127,6 +127,9 @@ internal static partial class Program
                 var datePicker=(DatePicker)page.FindName("BatchPrintDatePicker");
                 Assert(datePicker.SelectedDate==DateTime.Today,"Batch date defaults to today");
                 datePicker.SelectedDate=new DateTime(2024,2,29);
+                await (Task)typeof(ProductionSettingsPage).GetField("_bcwSummaryTask",flags)!.GetValue(page)!;
+                Assert(((TextBlock)page.FindName("BcwInfoText")).Text.Contains("24060D9PL00001"),
+                    "BCW summary immediately follows the date selected for the batch");
                 ((TextBox)page.FindName("BcwQuantityTextBox")).Text="2";
                 ((ComboBox)page.FindName("BatchPrintDelayMsComboBox")).SelectedValue="500";
                 typeof(ProductionSettingsPage).GetMethod("BatchPrintLabel_Click",flags)!.Invoke(page,[page,new System.Windows.RoutedEventArgs()]);
@@ -152,6 +155,15 @@ internal static partial class Program
                     ScalarInt(RuntimePaths.DatabaseFile,"SELECT COUNT(*) FROM BcwPrints WHERE State='Sent';")==2 &&
                     messages.Any(m=>m.Contains("Đã gửi 2 tem BCW",StringComparison.Ordinal)),
                     "Two actual batch sends retain the selected THT identity and captured template despite live settings edits");
+                await (Task)typeof(ProductionSettingsPage).GetField("_bcwSummaryTask",flags)!.GetValue(page)!;
+                Assert(((TextBlock)page.FindName("BcwInfoText")).Text.Contains("24060D9PL00003"),
+                    "After batch completion the selected date displays the next available serial");
+                var bcwStore = new BcwSerialStore();
+                var first = await (Task<LabelPrintRequest>)build.Invoke(page,["PREVIEW",1L,null,null,null,datePicker.SelectedDate])!;
+                Assert(bcwStore.LatestFor(datePicker.SelectedDate.Value, first.Data)?.Data.BcwSerial == 2 &&
+                       bcwStore.LatestFor(datePicker.SelectedDate.Value, first.Data with { PartNumber = "OTHER" }) is null &&
+                       bcwStore.LatestFor(datePicker.SelectedDate.Value.AddDays(1), first.Data) is null,
+                    "BCW reprint is scoped to the selected Part and date");
                 Assert(File.ReadAllBytes(path).SequenceEqual(original),"Selecting and previewing label rows never edits the THT");
                 Assert(ScalarInt(RuntimePaths.DatabaseFile,"SELECT COUNT(*) FROM Tests;")==0,
                     "Manual BCW previews do not create test History, PASS/FAIL or LOT records");

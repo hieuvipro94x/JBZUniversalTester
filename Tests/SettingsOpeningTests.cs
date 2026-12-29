@@ -125,7 +125,7 @@ internal static partial class Program
                         resultText.Text = message;
                         page.UpdateLayout();
                         Assert(panels.Select(PanelBounds).SequenceEqual(originalBounds),
-                            "Learning completion/clear messages cannot resize or rescale any Settings panel after the dialog closes");
+                            $"Learning completion/clear messages cannot resize Settings {size}: {string.Join("/",originalBounds)} -> {string.Join("/",panels.Select(PanelBounds))}");
                     }
                     var templatePicker = (ComboBox)page.FindName("LabelTemplateTypeComboBox");
                     var bcwSummary = (TextBlock)page.FindName("BcwInfoText");

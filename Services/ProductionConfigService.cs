@@ -393,10 +393,34 @@ public static class ProductionConfigService
         return string.IsNullOrWhiteSpace(file) ? "DEFAULT" : file.Trim();
     }
 
-    public static int GetRelayWiringModeForPath(ProductionSettings settings, string? path) =>
+    // The existing file-level entry remains the fallback for legacy multi-part CFGs.
+    // A new override belongs to the specific Part and Option selected by the operator.
+    public static string ProfileKey(string? path, ProductModel? model)
+    {
+        if (model is null || string.IsNullOrWhiteSpace(path)) return GetMasterModelKeyFromPath(path);
+        string file = Path.GetFullPath(path);
+        return model.HasMultipleParts ? file + "|" + model.SelectionKey : file;
+    }
+
+    private static string ReadProfileKey<T>(Dictionary<string,T> profiles, string? path, ProductModel? model)
+    {
+        string key = ProfileKey(path, model);
+        if (profiles.ContainsKey(key)) return key;
+        if (!string.IsNullOrWhiteSpace(path) && profiles.ContainsKey(Path.GetFullPath(path)))
+            return Path.GetFullPath(path);
+        return GetMasterModelKeyFromPath(path);
+    }
+
+    public static int GetRelayWiringModeForPath(ProductionSettings settings, string? path, ProductModel? model = null) =>
         !string.IsNullOrWhiteSpace(path) && settings.RelayWiringModesByModel.TryGetValue(
-            GetMasterModelKeyFromPath(path), out int mode)
+            ReadProfileKey(settings.RelayWiringModesByModel, path, model), out int mode)
             ? Math.Clamp(mode, 0, 1) : Math.Clamp(settings.RelayWiringMode, 0, 1);
+
+    public static bool NeedsResistanceSetup(ProductionSettings settings, ProductModel model) =>
+        settings.ResistanceProfilesByModel.Count > 0 &&
+        !settings.ResistanceProfilesByModel.ContainsKey(
+            ReadProfileKey(settings.ResistanceProfilesByModel, model.SourcePath, model)) &&
+        settings.ResistanceProfilesByModel.Values.Any(rows => rows.Any(c => c.Enabled));
 
     public static int GetMasterFaultRequiredCount(ProductionSettings settings, ProductModel model)
     {
@@ -452,11 +476,11 @@ public static class ProductionConfigService
 
     public static WaterProofModelSettings GetWaterProofProfileForPath(
         ProductionSettings settings,
-        string? path)
+        string? path, ProductModel? model = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         Normalize(settings);
-        string key = GetMasterModelKeyFromPath(path);
+        string key = ReadProfileKey(settings.WaterProofProfilesByModel, path, model);
         bool hasSavedProfile = settings.WaterProofProfilesByModel.TryGetValue(key, out WaterProofModelSettings? profile);
         // Automatic Leak has one source of truth: the profile saved in Settings
         // for this product. THT flags/legacy sidecars must not enable channels.
@@ -466,25 +490,25 @@ public static class ProductionConfigService
     public static void SetWaterProofProfileForPath(
         ProductionSettings settings,
         string? path,
-        WaterProofModelSettings profile)
+        WaterProofModelSettings profile, ProductModel? model = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(profile);
         Normalize(settings);
-        string key = GetMasterModelKeyFromPath(path);
+        string key = ProfileKey(path, model);
         settings.WaterProofProfilesByModel[key] = NormalizeWaterProofProfile(profile.Clone());
     }
 
     public static ResistanceChannelSetting[] GetResistanceProfileForPath(
         ProductionSettings settings,
-        string? path)
+        string? path, ProductModel? model = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         Normalize(settings);
-        string key = GetMasterModelKeyFromPath(path);
+        string key = ReadProfileKey(settings.ResistanceProfilesByModel, path, model);
         ResistanceChannelSetting[] source = settings.ResistanceProfilesByModel.TryGetValue(key, out ResistanceChannelSetting[]? profile)
             ? profile
-            : settings.ResistanceChannels;
+            : settings.ResistanceProfilesByModel.Count == 0 ? settings.ResistanceChannels : [];
         return ResistanceMeasurementPlan.Normalize(source)
             .Select(CloneResistanceChannel)
             .ToArray();
@@ -493,17 +517,16 @@ public static class ProductionConfigService
     public static void SetResistanceProfileForPath(
         ProductionSettings settings,
         string? path,
-        IEnumerable<ResistanceChannelSetting> profile)
+        IEnumerable<ResistanceChannelSetting> profile, ProductModel? model = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(profile);
         Normalize(settings);
-        string key = GetMasterModelKeyFromPath(path);
+        string key = ProfileKey(path, model);
         ResistanceChannelSetting[] normalized = ResistanceMeasurementPlan.Normalize(profile.ToArray())
             .Select(CloneResistanceChannel)
             .ToArray();
         settings.ResistanceProfilesByModel[key] = normalized;
-        settings.ResistanceChannels = normalized.Select(CloneResistanceChannel).ToArray();
     }
 
     private static ResistanceChannelSetting CloneResistanceChannel(ResistanceChannelSetting item) => new()

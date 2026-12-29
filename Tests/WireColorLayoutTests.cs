@@ -127,7 +127,8 @@ internal static partial class Program
                         return sample[0] == 0xD6 && sample[1] == 0xD6 && sample[2] == 0xD6;
                     }).ToArray();
                     Assert(HeaderDividerPixels().Length > 0 && HeaderDividerPixels().SequenceEqual(DividerPixels((int)Math.Ceiling(origin.Y * scale))),
-                        $"Rendered header/body divider must occupy identical device pixels: width={width}, dpi={scale}, header={string.Join(',', HeaderDividerPixels())}, body={string.Join(',', DividerPixels((int)Math.Ceiling(origin.Y * scale)))}");
+                        $"Rendered header/body divider must occupy identical device pixels: width={width}, dpi={scale}, header={string.Join(',', HeaderDividerPixels())}, body={string.Join(',', DividerPixels((int)Math.Ceiling(origin.Y * scale)))}, brush={cell.BorderBrush}, origin={origin}, color={color.BorderBrush}" +
+                        $" thickness={color.BorderThickness}");
                     var previous = Descendants(grid).OfType<DataGridCell>().First(item => item.Column.DisplayIndex == 4);
                     Point previousRight = previous.TranslatePoint(new Point(previous.ActualWidth, 3), grid);
                     // At a fractional boundary, the pixel before the nearest device

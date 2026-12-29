@@ -13,7 +13,7 @@ namespace JBZUniversalTester.Services;
 /// </summary>
 public sealed partial class TestHistoryStore
 {
-    public const int CurrentSchemaVersion = 10;
+    public const int CurrentSchemaVersion = 11;
     private const int LegacyMigrationBatchSize = 500;
     private static readonly object SchemaGate = new();
     private readonly string _path;
@@ -90,6 +90,22 @@ public sealed partial class TestHistoryStore
         CreateSchema(connection, transaction);
         EnsureCurrentTestColumns(connection, transaction);
         int existingVersion = ReadSchemaVersion(connection, transaction);
+        if (existingVersion < 11)
+        {
+            // Freeze only the new columns, before any legacy imports update Parts.
+            // Older machines have no more precise per-cycle metadata to restore.
+            using var snapshot = connection.CreateCommand();
+            snapshot.Transaction = transaction;
+            snapshot.CommandText = """
+                UPDATE Tests AS t SET
+                    (PartNameAtTest,VehicleAtTest,EcoAtTest,NcoAtTest,AlcAtTest)=
+                        (SELECT PartName,VehicleType,Eco,Nco,Alc FROM Parts WHERE Id=t.PartId),
+                    (ModelPathAtTest,ModelNameAtTest)=
+                        (SELECT FilePath,ModelName FROM Models WHERE Id=t.ModelId)
+                WHERE t.PartNameAtTest IS NULL;
+                """;
+            snapshot.ExecuteNonQuery();
+        }
         if (existingVersion < CurrentSchemaVersion)
             DropHistoryOrderingIndexes(connection, transaction);
         CreateIndexes(connection, transaction);
@@ -486,7 +502,10 @@ public sealed partial class TestHistoryStore
             ("RemovalStartedAt", "TEXT NULL"),
             ("RemovedAt", "TEXT NULL"),
             ("ProductionBatchKey", "TEXT NOT NULL DEFAULT ''"),
-            ("ThtFileName", "TEXT NOT NULL DEFAULT ''")
+            ("ThtFileName", "TEXT NOT NULL DEFAULT ''"),
+            ("PartNameAtTest", "TEXT NULL"), ("VehicleAtTest", "TEXT NULL"),
+            ("EcoAtTest", "TEXT NULL"), ("NcoAtTest", "TEXT NULL"), ("AlcAtTest", "TEXT NULL"),
+            ("ModelPathAtTest", "TEXT NULL"), ("ModelNameAtTest", "TEXT NULL")
         ];
 
         var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -521,6 +540,8 @@ public sealed partial class TestHistoryStore
             CREATE INDEX IF NOT EXISTS IX_Tests_ProductBatch_HistoryAt_Id
                 ON Tests(PartId,ProductionBatchKey,COALESCE(TestStartedAt,StartedAt),Id)
                 WHERE InspectionType='PRODUCT';
+            CREATE INDEX IF NOT EXISTS IX_Tests_ModelPathAtTest_HistoryAt
+                ON Tests(ModelPathAtTest COLLATE NOCASE,COALESCE(TestStartedAt,StartedAt),Id);
             CREATE INDEX IF NOT EXISTS IX_Models_FileHash ON Models(FileHash);
             CREATE INDEX IF NOT EXISTS IX_Models_FilePath ON Models(FilePath);
             CREATE INDEX IF NOT EXISTS IX_PartModels_ModelId_PartId ON PartModels(ModelId, PartId);
@@ -1362,16 +1383,25 @@ public sealed partial class TestHistoryStore
              OperatorCompany,ProductionLine,AppVersion,HtdrvName,LotText,InspectionTrace,
              OpenCount,WrongCount,ShortCount,FaultType,FaultSummary,FaultDetailsJson,
              LabelProfile,LabelTemplateType,LabelPayload,PrintStatus,PrintTimestamp,
-             Printer,LabelCopies,ReprintCount,PrintMessage,CreatedAt,ProductionBatchKey,ThtFileName)
+             Printer,LabelCopies,ReprintCount,PrintMessage,CreatedAt,ProductionBatchKey,ThtFileName,
+             PartNameAtTest,VehicleAtTest,EcoAtTest,NcoAtTest,AlcAtTest,ModelPathAtTest,ModelNameAtTest)
             VALUES
             ($Legacy,$Cycle,$Run,$Part,$Model,$Config,$Inspection,$Lot,$Counter,$Started,
              $Install,$TestStarted,$ResultAt,$RemovalStarted,$Removed,$Finished,$Passed,
              $Result,$ResultCode,$Barcode,$LabelSerial,$Resistance,'',$DeviceName,$DeviceNumber,
              $Company,$Line,$App,$Htdrv,$LotText,$Trace,$Open,$Wrong,$Short,$FaultType,
              $FaultSummary,$FaultJson,$LabelProfile,$Template,$Payload,$PrintStatus,$PrintAt,
-             $Printer,$Copies,$Reprints,$PrintMessage,$CreatedAt,$ProductionBatch,$ThtFileName);
+             $Printer,$Copies,$Reprints,$PrintMessage,$CreatedAt,$ProductionBatch,$ThtFileName,
+             $PartNameAtTest,$VehicleAtTest,$EcoAtTest,$NcoAtTest,$AlcAtTest,$ModelPathAtTest,$ModelNameAtTest);
             SELECT last_insert_rowid();
             """;
+        command.Parameters.AddWithValue("$PartNameAtTest", request.Part.PartName);
+        command.Parameters.AddWithValue("$VehicleAtTest", request.Part.VehicleType);
+        command.Parameters.AddWithValue("$EcoAtTest", request.Part.Eco);
+        command.Parameters.AddWithValue("$NcoAtTest", request.Part.Nco);
+        command.Parameters.AddWithValue("$AlcAtTest", request.Part.Alc);
+        command.Parameters.AddWithValue("$ModelPathAtTest", request.Model.FilePath);
+        command.Parameters.AddWithValue("$ModelNameAtTest", request.Model.ModelName);
         AddNullable(command, "$Legacy", legacyHistoryId);
         command.Parameters.AddWithValue("$Cycle", h.CycleId);
         command.Parameters.AddWithValue("$ThtFileName", ThtStatisticsFileName(request.Model.FileName, request.Model.ModelName));
@@ -2243,26 +2273,26 @@ public sealed partial class TestHistoryStore
         using SqliteConnection connection = Open();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT m.FileName,m.FilePath,m.ModelName
-            FROM Tests t
-            JOIN Models m ON m.Id=t.ModelId
-            GROUP BY m.FileName,m.FilePath,m.ModelName
-            ORDER BY MAX(COALESCE(t.TestStartedAt,t.StartedAt)) DESC,MAX(t.Id) DESC;
+            SELECT ModelPathAtTest,CASE WHEN ModelPathAtTest='' THEN ModelNameAtTest ELSE '' END AS FallbackName
+            FROM Tests
+            GROUP BY ModelPathAtTest COLLATE NOCASE,FallbackName COLLATE NOCASE
+            ORDER BY MAX(COALESCE(TestStartedAt,StartedAt)) DESC,MAX(Id) DESC;
             """;
         using SqliteDataReader reader = command.ExecuteReader();
-        var result = new List<HistoryPartOption> { new(string.Empty, "TẤT CẢ MÃ HÀNG") };
+        var files = new List<HistoryPartOption>();
         while (reader.Read())
         {
-            string fileName = reader.GetString(0).Trim();
-            string filePath = reader.GetString(1).Trim();
-            string modelName = reader.GetString(2).Trim();
-            string keyword = fileName.Length > 0
-                ? fileName
-                : filePath.Length > 0 ? Path.GetFileName(filePath) : modelName;
-            if (keyword.Length == 0)
-                continue;
-            result.Add(new HistoryPartOption(keyword, keyword));
+            string path = reader.IsDBNull(0) ? "" : reader.GetString(0);
+            string name = string.IsNullOrWhiteSpace(path)
+                ? (reader.IsDBNull(1) ? "" : reader.GetString(1)) : Path.GetFileName(path);
+            if (!string.IsNullOrWhiteSpace(name))
+                files.Add(new HistoryPartOption(name, name, path));
         }
+        var duplicates = files.GroupBy(file => file.Keyword, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new List<HistoryPartOption> { new(string.Empty, "TẤT CẢ MÃ HÀNG") };
+        result.AddRange(files.Select(file => duplicates.Contains(file.Keyword) && file.FilePath.Length > 0
+            ? file with { Display = file.FilePath } : file));
         return result;
     }
 
@@ -2360,8 +2390,10 @@ public sealed partial class TestHistoryStore
         command.CommandText = $"""
             {prefix}
             SELECT
-                t.Id,t.StartedAt,t.FinishedAt,p.PartName,p.PartNumber,p.VehicleType,p.Eco,p.Nco,p.Alc,
-                t.Lot,t.ProductionCounter,t.Result,t.Passed,m.ModelName,m.FilePath,t.HtdrvName,
+                t.Id,t.StartedAt,t.FinishedAt,COALESCE(t.PartNameAtTest,p.PartName),p.PartNumber,
+                COALESCE(t.VehicleAtTest,p.VehicleType),COALESCE(t.EcoAtTest,p.Eco),
+                COALESCE(t.NcoAtTest,p.Nco),COALESCE(t.AlcAtTest,p.Alc),
+                t.Lot,t.ProductionCounter,t.Result,t.Passed,COALESCE(t.ModelNameAtTest,m.ModelName),COALESCE(t.ModelPathAtTest,m.FilePath),t.HtdrvName,
                 t.OpenCount,t.WrongCount,t.ShortCount,t.ResistanceSummary,
                 t.DeviceName,t.DeviceNumber,t.OperatorCompany,t.ProductionLine,
                 t.FaultType,t.ResultCode,
@@ -2467,9 +2499,19 @@ public sealed partial class TestHistoryStore
         if (criteria.From is DateTime from) { clauses.Add($"{historyAtSql} >= $From"); command.Parameters.AddWithValue("$From", from.ToString("O", CultureInfo.InvariantCulture)); }
         if (criteria.To is DateTime to) { clauses.Add($"{historyAtSql} < $To"); command.Parameters.AddWithValue("$To", to.ToString("O", CultureInfo.InvariantCulture)); }
         if (criteria.LotNo is long lot) { clauses.Add("t.Lot=$Lot"); command.Parameters.AddWithValue("$Lot", lot); }
+        if (!string.IsNullOrWhiteSpace(criteria.ExactModelPath))
+        {
+            clauses.Add("t.ModelPathAtTest=$ExactPath COLLATE NOCASE");
+            command.Parameters.AddWithValue("$ExactPath", criteria.ExactModelPath);
+        }
+        else if (!string.IsNullOrWhiteSpace(criteria.ExactModelName))
+        {
+            clauses.Add("t.ModelPathAtTest='' AND t.ModelNameAtTest=$ExactName COLLATE NOCASE");
+            command.Parameters.AddWithValue("$ExactName", criteria.ExactModelName);
+        }
         if (!string.IsNullOrWhiteSpace(criteria.PartKeyword))
         {
-            clauses.Add("(p.PartNumber LIKE $Part OR p.PartName LIKE $Part OR m.ModelName LIKE $Part OR m.FileName LIKE $Part OR m.FilePath LIKE $Part OR t.FaultSummary LIKE $Part OR t.CycleId LIKE $Part OR CAST(t.Lot AS TEXT) LIKE $Part OR EXISTS(SELECT 1 FROM TestFaults sf WHERE sf.TestId=t.Id AND (sf.WireName LIKE $Part OR sf.ConnectorFrom LIKE $Part OR sf.ConnectorTo LIKE $Part OR sf.ActualConnectorFrom LIKE $Part OR sf.ActualConnectorTo LIKE $Part OR sf.FaultType LIKE $Part OR sf.FaultCode LIKE $Part)))");
+            clauses.Add("(p.PartNumber LIKE $Part OR COALESCE(t.PartNameAtTest,p.PartName) LIKE $Part OR COALESCE(t.ModelNameAtTest,m.ModelName) LIKE $Part OR COALESCE(t.ModelPathAtTest,m.FilePath) LIKE $Part OR t.FaultSummary LIKE $Part OR t.CycleId LIKE $Part OR CAST(t.Lot AS TEXT) LIKE $Part OR EXISTS(SELECT 1 FROM TestFaults sf WHERE sf.TestId=t.Id AND (sf.WireName LIKE $Part OR sf.ConnectorFrom LIKE $Part OR sf.ConnectorTo LIKE $Part OR sf.ActualConnectorFrom LIKE $Part OR sf.ActualConnectorTo LIKE $Part OR sf.FaultType LIKE $Part OR sf.FaultCode LIKE $Part)))");
             command.Parameters.AddWithValue("$Part", $"%{criteria.PartKeyword.Trim()}%");
         }
         if (!string.IsNullOrWhiteSpace(criteria.Result) && !criteria.Result.Equals("ALL", StringComparison.OrdinalIgnoreCase))
@@ -2565,7 +2607,9 @@ public sealed partial class TestHistoryStore
             command.Parameters.AddWithValue(name, statuses[i].ToString());
         }
         command.CommandText = $"""
-            SELECT t.Id,t.FinishedAt,p.PartName,p.PartNumber,p.VehicleType,p.Eco,p.Nco,p.Alc,
+            SELECT t.Id,t.FinishedAt,COALESCE(t.PartNameAtTest,p.PartName),p.PartNumber,
+                COALESCE(t.VehicleAtTest,p.VehicleType),COALESCE(t.EcoAtTest,p.Eco),
+                COALESCE(t.NcoAtTest,p.Nco),COALESCE(t.AlcAtTest,p.Alc),
                    t.Lot,t.CycleId,m.ModelName,m.FilePath,t.LabelProfile,t.LabelTemplateType,
                    t.LabelPayload,t.PrintStatus,t.Printer,t.LabelCopies,t.PrintMessage,t.Barcode,t.LabelSerial
             FROM Tests t

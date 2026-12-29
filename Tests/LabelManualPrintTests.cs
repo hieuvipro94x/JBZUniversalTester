@@ -52,6 +52,8 @@ internal static partial class Program
             BindingFlags.Static | BindingFlags.NonPublic)!;
         bool Valid(long first, long last) => (bool)validRange.Invoke(null,
             new object[] { first, last, LabelSettings.SmallQrTemplate })!;
+        Assert(!Valid(1, 2001) && !Valid(999, 2999) && Valid(2001, 2999) && Valid(999, 1999) && !Valid(2000, 2000) && !Valid(1999, 2001),
+            "Reject a batch containing two LOTs that map to the same printed QR before sending any job");
         Assert(Valid(1, 120), "A batch of 120 labels must be accepted");
         Assert(!Valid(0, 120) && !Valid(120, 1), "QR ranges reject zero and reversed endpoints");
         var model = new ProductModel { PartNumber = "PRINT-ONLY-PART", ProductName = "PRINT PRODUCT" };

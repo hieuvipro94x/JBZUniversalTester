@@ -22,6 +22,16 @@ internal static partial class Program
     {
         AppContext.SetData("JBZUniversalTester.SelfTest.DatabaseFile", Path.Combine(Path.GetTempPath(),
             "JBZ-SelfTests-" + Guid.NewGuid().ToString("N"), "Data", "JBZUniversalTester.db"));
+        if (args is ["--test-layout-regressions"])
+        {
+            int failures = 0;
+            foreach (Action test in new Action[] { TestWireColorCellFillsBounds, () => TestStartupWindow(), TestSettingsOpeningResponsiveness })
+            {
+                try { test(); Console.WriteLine($"PASS {test.Method.Name}"); }
+                catch (Exception ex) { Console.WriteLine($"FAIL {ex.GetBaseException().Message}"); failures++; }
+            }
+            return failures;
+        }
         if (args is ["--test-offline-discard"])
         { TestOfflineSettingsDiscardCapacity(); return 0; }
         if (args is ["--test-configuration-target"])
@@ -590,7 +600,7 @@ internal static partial class Program
         if (args is ["--test-resistance-trace-timing"])
         {
             TestResistanceTraceTiming();
-            TestProductionResistanceSingleRead();
+            TestProductionResistanceStableRead();
             TestD2xxNativeIoResponsiveness();
             TestProductionResistancePassPresentation();
             Console.WriteLine("PASS: Original resistance recovery timing, UI independence and PASS synchronization");
@@ -599,7 +609,7 @@ internal static partial class Program
         if (args is ["--test-resistance-pass-presentation"])
         {
             TestProductionResistancePassPresentation();
-            Console.WriteLine("PASS: Production resistance and large PASS display synchronize");
+            Console.WriteLine("PASS: Product PASS waits for durable commit after live resistance results");
             return 0;
         }
         if (args is ["--preview-main-label", string mainPreviewPath])
@@ -798,6 +808,8 @@ internal static partial class Program
             ("Log storage failures bound memory and recover automatically", TestLogStorageFailureRecovery),
             ("XLSX preserves control payloads using valid SpreadsheetML", TestXlsxControlCharacterEncoding),
             ("Native SQLite engine includes aggregate overflow security fix", TestPatchedNativeSqliteVersion),
+            ("History snapshots, exact THT paths and v10 migration", TestHistorySnapshotsAndExactFile),
+            ("Part selection, profile isolation and unconfigured resistance", TestOptionProfileIsolation),
             ("History page prefixes preserve complete filtered ordering and batch ordinals", TestHistoryPageOrdinalPrefixes),
             ("Application close skips confirmation, guards products and waits for cleanup", TestSafeApplicationExit),
             ("Board fault checkpoints preserve history and replay exactly once", TestBoardFaultRecoveryStorage),
@@ -909,7 +921,7 @@ internal static partial class Program
             ("Master first SOURCE connection updates installation presentation", TestMasterFirstConnectionPresentation),
             ("Good Master shows live resistance measurement and per-channel PASS", TestMasterLiveResistancePresentation),
             ("Resistance recovery matches original trace without UI scheduling waits", TestResistanceTraceTiming),
-            ("Production resistance settles, reads once and presents before selecting the next channel", TestProductionResistanceSingleRead),
+            ("Production resistance settles, verifies stability and presents before selecting the next channel", TestProductionResistanceStableRead),
             ("Production resistance recovery waits for full removal after immediate PASS relays", TestDeferredResistanceRecovery),
             ("Leak run finishes after unplug and final NG commits one failed product", TestLeakRunCompletionAndProductFailure),
             ("Equipment errors permit Main only after physical full removal", TestEquipmentErrorReturnToMain),
@@ -921,7 +933,7 @@ internal static partial class Program
             ("Untested products start daily LOT at zero without inheriting global settings", TestUntestedDailyLotStartsAtZero),
             ("LOT base edits retain the daily PASS count in display and printer output", TestLotBaseRetainsDailyPassProgress),
             ("Slow LOT configuration writes never block input or counter reads", TestLotPersistenceResponsiveness),
-            ("Production resistance and large PASS display synchronize", TestProductionResistancePassPresentation),
+            ("Product PASS waits for durable commit after live resistance results", TestProductionResistancePassPresentation),
             ("PASS sound runs independently of configured relay sequence", TestPassSoundRelayOrder),
             ("Fragmented Leak RESULT waits for its sixth measurement", TestLeakResultFragmentedPayload),
             ("Good Master Leak waits for all enabled connectors and retries the full group", TestEarlyGoodMasterLeak),
@@ -949,7 +961,7 @@ internal static partial class Program
             ("Legacy unnamed CLIP branches stay blank through THT saves", TestLegacyClipBlankPinTypes),
             ("THT PIN presentation resolves contacts without changing editable data", TestEditorPinPresentation),
             ("THT wire search locates all IO without changing rows or dirty state", TestEditorWireSearch),
-            ("Exit cleanup deletes saved THT backup folders without touching production files", TestThtBackupExitCleanup),
+            ("Exit cleanup preserves saved and archived THT files and production data", TestThtBackupExitCleanup),
             ("Database exit cleanup removes only migration backups after integrity validation", TestDatabaseBackupExitCleanup),
             ("Station database relocates atomically with WAL, all rows and source preservation", TestStationDatabaseRelocation),
             ("History shows long filenames without width changes during scrolling", TestHistoryLongFileNames),
@@ -5163,6 +5175,7 @@ internal static partial class Program
                     DROP INDEX IF EXISTS IX_Tests_HistoryAt_Id;
                     DROP INDEX IF EXISTS IX_Tests_Part_Inspection_HistoryAt_Id;
                     DROP INDEX IF EXISTS IX_Tests_ProductBatch_HistoryAt_Id;
+                    DROP INDEX IF EXISTS IX_Tests_ModelPathAtTest_HistoryAt;
                     DROP INDEX IF EXISTS IX_TestFaults_TestId_FaultOrder_Id;
                     DROP INDEX IF EXISTS IX_ResistanceMeasurements_TestId;
                     DROP INDEX IF EXISTS IX_WaterProofMeasurements_TestId;

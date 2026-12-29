@@ -71,7 +71,7 @@ internal static partial class Program
         catch (OperationCanceledException) { cancelled = true; }
         Assert(cancelled && attempted == 0, "A cancelled recovery cannot send a new command");
     }
-    private static void TestProductionResistanceSingleRead()
+    private static void TestProductionResistanceStableRead()
     {
         OnSettingsDispatcher(async () =>
         {
@@ -84,7 +84,10 @@ internal static partial class Program
                 new("R2", 2, 90, 110, "", "")];
             var board = new FakeBoard();
             var visa = new FakeKeysightVisaService(true, 100);
+            visa.Measurements.Enqueue(90);
             visa.Measurements.Enqueue(100);
+            visa.Measurements.Enqueue(100);
+            visa.Measurements.Enqueue(105);
             visa.Measurements.Enqueue(105);
             var selectedAt = new List<long>();
             var waitsBeforeRead = new List<double>();
@@ -107,16 +110,16 @@ internal static partial class Program
             try
             {
                 await displayedFirst.Task.WaitAsync(TimeSpan.FromSeconds(3));
-                Assert(published[0] is { Channel: 1, IsStable: true, SampleCount: 1, ValueOhm: 100 } &&
-                       board.ResistanceSteps.Count == 1 && visa.MeasureCallCount == 1,
-                    "CH1 reads once and waits for presentation before routing CH2");
+                Assert(published[0] is { Channel: 1, IsStable: true, SampleCount: 3, ValueOhm: 100 } &&
+                       board.ResistanceSteps.Count == 1 && visa.MeasureCallCount == 3,
+                    "CH1 rejects the unstable first sample and waits for presentation before routing CH2");
             }
             finally { continueAfterDisplay.TrySetResult(); }
             var results = await run;
-            Assert(results.Count == 2 && results[1] is { Channel: 2, IsStable: true, SampleCount: 1, ValueOhm: 105 } &&
-                   visa.MeasureCallCount == 2 && waitsBeforeRead.Count == 2 &&
+            Assert(results.Count == 2 && results[1] is { Channel: 2, IsStable: true, SampleCount: 2, ValueOhm: 105 } &&
+                   visa.MeasureCallCount == 5 && waitsBeforeRead.Count == 5 &&
                    waitsBeforeRead.All(elapsed => elapsed >= 990),
-                "Each route settles for one second and reads once before showing its own value");
+                "Each route settles for one second and verifies stability before showing its own value");
 
         });
     }

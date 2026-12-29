@@ -128,6 +128,7 @@ public partial class ProductionSettingsPage : UserControl
             LabelPrintModelComboBox.SelectedItem = current;
         }
         BatchPrintDatePicker.SelectedDate = DateTime.Today;
+        BatchPrintDatePicker.SelectedDateChanged += (_, _) => UpdateBcwPanel();
         BatchPrintStartLotTextBox.Text = "1";
         BatchPrintEndLotTextBox.Text = "1";
         DataContext = _vm;
@@ -575,7 +576,12 @@ public partial class ProductionSettingsPage : UserControl
 
             // Preview và Print cùng đi qua LabelPrintRequest.Capture(). Vì vậy dữ liệu,
             // template và payload ở đây chính là payload mà pipeline in thật sử dụng.
-            LabelPrintRequest request = await BuildSettingsLabelRequestAsync("PREVIEW", lotNo);
+            if (BatchPrintDatePicker.SelectedDate is not DateTime previewDate)
+            {
+                ShowMessage("Chọn ngày in lô hợp lệ để xem trước.", "XEM TRƯỚC", MessageBoxImage.Warning);
+                return;
+            }
+            LabelPrintRequest request = await BuildSettingsLabelRequestAsync("PREVIEW", lotNo, batchDate: previewDate);
             if (IsReleased) return;
             ShowLabelPreviewWindow(request);
         }
@@ -686,7 +692,7 @@ public partial class ProductionSettingsPage : UserControl
         var note = new TextBlock
         {
             Margin = new Thickness(14, 0, 14, 12),
-            Text = (request.Profile.Id == LabelSettings.BcwTemplate ? "BCW: QR preview is schematic. Date/serial are assigned at send time; reprints keep the saved QR. " : "") +
+            Text = (request.Profile.Id == LabelSettings.BcwTemplate ? "BCW dùng ngày in lô đã chọn. Serial được cấp khi gửi và giữ nguyên khi in lại. " : "") +
                    "Preview dựng từ chính payload EPL/ZPL đã render và đúng tỷ lệ kích thước tem vật lý. " +
                    "TEM_BE_QRCODE được hiển thị dưới dạng QR Code (3 finder ở ba góc), không phải Data Matrix. " +
                    "Font raster/module cuối cùng có thể chênh nhẹ vì do firmware máy in tạo; dùng ‘IN THỬ ĐÚNG BẢN NÀY’ để kiểm chứng vật lý.",
@@ -758,6 +764,7 @@ public partial class ProductionSettingsPage : UserControl
             try
             {
                 LabelPrintTransportResult result = await _main.Test.PrintSettingsLabelAsync(request);
+                if (!IsReleased && request.Profile.Id == LabelSettings.BcwTemplate) UpdateBcwPanel();
                 MessageBox.Show(
                     previewWindow,
                     result.Printed
@@ -1375,14 +1382,19 @@ public partial class ProductionSettingsPage : UserControl
             var choice = LabelPrintPartComboBox.SelectedItem as LabelPartChoice;
             var settings = new LabelSettings { TemplateType = LabelSettings.BcwTemplate,
                 BcwVehicleCode = _vm.ManualLabel.BcwVehicleCode, BcwPosition = _vm.ManualLabel.BcwPosition };
+            if (BatchPrintDatePicker.SelectedDate is not DateTime selectedDate)
+            {
+                BcwInfoText.Text = "Chọn ngày in lô hợp lệ.";
+                return;
+            }
             string summary = await Task.Run(() =>
             {
                 ProductModel model = LoadSelectedLabelModel(path, choice);
-                DateTime now = DateTime.Now;
+                DateTime now = selectedDate.Date;
                 var request = LabelPrintRequest.Capture(new TestHistoryRecord { Finished = now }, model, settings);
                 long serial = new BcwSerialStore().Peek(now, request.Data);
                 string qr = BcwLabelService.Qr(now, request.Data, serial);
-                return $"Serial: {serial:D5} | QR: {qr} | Part: {model.PartNumber} | ECO: {model.Eco} | ALC: {model.Alc}";
+                return $"{selectedDate:dd/MM/yyyy} | Serial: {serial:D5} | QR: {qr} | Part: {model.PartNumber} | ECO: {model.Eco} | ALC: {model.Alc}";
             }, _pageLifetime.Token);
             if (!IsReleased && generation == _bcwSummaryGeneration) BcwInfoText.Text = summary;
         }
@@ -1400,11 +1412,14 @@ public partial class ProductionSettingsPage : UserControl
         {
             if (_main is null) return;
             var store = new BcwSerialStore();
-            var saved = await Task.Run(() => store.Latest(pendingOnly: true) ?? store.Latest(), _pageLifetime.Token);
+            if (BatchPrintDatePicker.SelectedDate is not DateTime selectedDate)
+                throw new InvalidOperationException("Chọn ngày in lô để tìm tem đã lưu.");
+            var selected = await BuildSettingsLabelRequestAsync("REPRINT", batchDate: selectedDate);
+            var saved = await Task.Run(() => store.LatestFor(selectedDate, selected.Data), _pageLifetime.Token);
             if (IsReleased) return;
             if (saved is null)
             {
-                ShowMessage("Chưa có tem BCW đã lưu để in lại.", "IN LẠI BCW", MessageBoxImage.Warning);
+                ShowMessage("Không có tem BCW đã lưu cho Part, vị trí và ngày đã chọn.", "IN LẠI BCW", MessageBoxImage.Warning);
                 return;
             }
             if (MessageBox.Show(HostWindow, $"BCW: {saved.Data.PartNumber}\nQR: {saved.Data.Barcode}\nGửi lại đúng tem này? Hãy kiểm tra tem tại máy in trước để tránh in trùng.",
@@ -1434,7 +1449,9 @@ public partial class ProductionSettingsPage : UserControl
 
     private static bool IsValidBatchPrintRange(long firstLot, long lastLot, string templateType) =>
         firstLot >= MinimumBatchPrintLot(templateType) && lastLot >= firstLot &&
-        lastLot - firstLot < int.MaxValue;
+        lastLot - firstLot < int.MaxValue &&
+        (LabelProfileResolver.NormalizeTemplateType(templateType) != LabelSettings.SmallQrTemplate ||
+         lastLot < 2000 || firstLot > 2000); // 2000 prints 0000, crossing it can repeat 0001–0999.
 
     private async void TestPrintLabel_Click(object sender, RoutedEventArgs e)
     {
@@ -1445,7 +1462,12 @@ public partial class ProductionSettingsPage : UserControl
             if (lotNo is null)
                 return;
 
-            LabelPrintRequest request = await BuildSettingsLabelRequestAsync("TEST-PRINT", lotNo);
+            if (BatchPrintDatePicker.SelectedDate is not DateTime printDate)
+            {
+                ShowMessage("Chọn ngày in lô hợp lệ để in thử.", "IN THỬ TEM", MessageBoxImage.Warning);
+                return;
+            }
+            LabelPrintRequest request = await BuildSettingsLabelRequestAsync("TEST-PRINT", lotNo, batchDate: printDate);
             if (IsReleased) return;
 
             if (_main is null)
@@ -1488,6 +1510,11 @@ public partial class ProductionSettingsPage : UserControl
             return null;
         }
 
+        if (_vm.ManualLabel.TemplateType == LabelSettings.SmallQrTemplate && lot is 0 or 2000)
+        {
+            ShowMessage("Tem bé QR không dùng số 0000. Chọn LOT khác.", "LOT IN TEM", MessageBoxImage.Warning);
+            return null;
+        }
         return lot;
     }
 
@@ -1533,6 +1560,12 @@ public partial class ProductionSettingsPage : UserControl
                     out long lastLot) || !IsValidBatchPrintRange(firstLot, lastLot, _vm.ManualLabel.TemplateType))
             {
                 ShowMessage(
+                    _vm.ManualLabel.TemplateType == LabelSettings.SmallQrTemplate &&
+                    firstLot is >= 1 and <= 999 && long.TryParse(endInput, out long end) && end >= firstLot + 2000
+                        ? $"Trùng mã QR của LOT {firstLot} và {firstLot + 2000}. Hãy chọn lại dải LOT." :
+                    _vm.ManualLabel.TemplateType == LabelSettings.SmallQrTemplate &&
+                    firstLot is >= 1 and <= 2000 && long.TryParse(endInput, out long upper) && upper >= 2000
+                        ? "LOT 2000 tạo số QR 0000. Chọn dải kết thúc trước 2000 hoặc bắt đầu từ 2001." :
                     bcwBatch ? "Nhập số lượng tem BCW là số nguyên từ 1 trở lên." :
                         $"Nhập LOT bắt đầu và kết thúc hợp lệ (từ {MinimumBatchPrintLot(_vm.ManualLabel.TemplateType)} trở lên, LOT kết thúc không nhỏ hơn LOT bắt đầu).",
                     "IN HÀNG LOẠT",
@@ -1655,6 +1688,7 @@ public partial class ProductionSettingsPage : UserControl
             if (BatchStopPrintButton is not null)
                 BatchStopPrintButton.IsEnabled = false;
             Volatile.Write(ref _batchPrintInProgress, 0);
+            if (!IsReleased && batchCts is not null) UpdateBcwPanel();
         }
 
         if (stopped && !IsReleased)
@@ -1720,6 +1754,9 @@ public partial class ProductionSettingsPage : UserControl
         LabelPrintRequest request = LabelPrintRequest.Capture(history, model, labelSettings);
         if (request.Profile.Id == LabelSettings.BcwTemplate)
         {
+            // The print gate allocates the serial transactionally. Only a preview
+            // needs an additional SQLite lookup before submitting a job.
+            if (purpose != "PREVIEW") return request with { BatchPrintDate = batchDate };
             long sequence = new BcwSerialStore().Peek(labelTime, request.Data);
             request = BcwLabelService.Bind(request, labelTime, sequence) with { BatchPrintDate = batchDate };
         }
@@ -2042,7 +2079,14 @@ public partial class ProductionSettingsPage : UserControl
             }
 
             SyncCompatibilityFields();
-            LastSaveChanged = !string.Equals(
+            bool firstResistanceSetup = _accessSession.Allows(SettingsPermission.Resistance) &&
+                _vm.ProfileModel is { } product && ProductionConfigService.NeedsResistanceSetup(_vm.Settings, product);
+            if (firstResistanceSetup && !_vm.ResistanceChannels.Any(c => c.Enabled && c.ChannelSelection > 0) &&
+                MessageBox.Show(HostWindow, $"Xác nhận {_vm.ProfileDisplay} không cần đo điện trở?",
+                    "XÁC NHẬN CẤU HÌNH", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                    MessageBoxResult.No) != MessageBoxResult.Yes)
+                return false;
+            LastSaveChanged = firstResistanceSetup || !string.Equals(
                 _savedSettingsSnapshot,
                 CaptureEditableSettingsSnapshot(),
                 StringComparison.Ordinal);

@@ -2,7 +2,7 @@ using System.IO;
 
 namespace JBZUniversalTester.Services;
 
-/// <summary>Removes backup folders associated with THT saves during this application session.</summary>
+/// <summary>Removes only empty backup folders created by THT saves during this application session.</summary>
 public sealed class ThtBackupCleanupService
 {
     public static ThtBackupCleanupService Current { get; } = new();
@@ -26,16 +26,13 @@ public sealed class ThtBackupCleanupService
             string backup = Path.GetFullPath(Path.Combine(parent, "ThtBackups"));
             try
             {
-                // Check the final absolute target before recursive deletion. Never follow
-                // a junction/symlink in its ancestry or inside the backup folder.
-                if (!string.Equals(Path.GetDirectoryName(backup), parent, StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(Path.GetFileName(backup), "ThtBackups", StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("Invalid THT backup cleanup path.");
+                // Save, discard and archive share this directory. Only remove a
+                // completely empty placeholder. Never traverse or delete user files.
                 if (!Directory.Exists(backup)) continue;
                 for (DirectoryInfo? ancestor = new(backup); ancestor is not null; ancestor = ancestor.Parent)
                     RejectLink(ancestor);
-                ValidateTree(new DirectoryInfo(backup));
-                Directory.Delete(backup, recursive: true);
+                if (Directory.EnumerateFileSystemEntries(backup).Any()) continue;
+                Directory.Delete(backup, recursive: false);
                 AsyncFileLogService.Current.Application($"THT_BACKUP_CLEANUP removed={backup}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
@@ -49,14 +46,5 @@ public sealed class ThtBackupCleanupService
     {
         if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new IOException($"Refusing linked backup path: {entry.FullName}");
-    }
-
-    private static void ValidateTree(DirectoryInfo directory)
-    {
-        foreach (FileSystemInfo entry in directory.EnumerateFileSystemInfos())
-        {
-            RejectLink(entry);
-            if (entry is DirectoryInfo child) ValidateTree(child);
-        }
     }
 }

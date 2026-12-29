@@ -141,7 +141,7 @@
                                        FontWeight="SemiBold" Foreground="{StaticResource AccentBlueDark}" TextAlignment="Right"
                                        VerticalAlignment="Bottom"/>
                         </Grid>
-                        <ProgressBar x:Name="StartupProgressBar" Grid.Row="1" Height="6" Minimum="0" Maximum="100"
+                        <ProgressBar x:Name="StartupProgressBar" Grid.Row="1" Height="6" UseLayoutRounding="False" Minimum="0" Maximum="100"
                                      IsIndeterminate="False" BorderThickness="0" Background="{StaticResource BorderColor}"
                                      Foreground="{StaticResource ProgressBrush}">
                             <ProgressBar.Template>

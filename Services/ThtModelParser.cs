@@ -1215,6 +1215,7 @@ public sealed partial class ThtModelParser
             "ＡＬＣ",
             "Alc",
             "CustomerCode");
+        model.HasMultipleParts = partTable.Rows.Count > 1;
         model.Option = row.Get("옵션", "Option", "PartOption");
 
         // Giữ tương thích các binding cũ trên TestWindow.

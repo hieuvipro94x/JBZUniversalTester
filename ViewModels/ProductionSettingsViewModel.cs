@@ -98,10 +98,14 @@ public sealed class ProductionSettingsViewModel : ObservableObject
     }
     public bool IsEditingRuntimeModel => _configurationModel is null ||
         (!string.IsNullOrWhiteSpace(_test?.CurrentModelPath) &&
-         string.Equals(Path.GetFullPath(_modelPath), Path.GetFullPath(_test.CurrentModelPath), StringComparison.OrdinalIgnoreCase));
+         string.Equals(Path.GetFullPath(_modelPath), Path.GetFullPath(_test.CurrentModelPath), StringComparison.OrdinalIgnoreCase) &&
+         _configurationModel.SelectionKey == _test.CurrentProduct?.SelectionKey);
     public ProductionSettingsViewModel CreateForConfigurationModel(string path)
     {
-        ProductModel model = new ThtModelParser().Load(path);
+        return CreateForSelectedPart(new ThtModelParser().Load(path));
+    }
+    internal ProductionSettingsViewModel CreateForSelectedPart(ProductModel model)
+    {
         return new ProductionSettingsViewModel(_test, _saveSettings, CloneSettings(_configurationBaseline), model);
     }
     private SettingsAccessSession _accessSession = SettingsAccessSession.Administrator;
@@ -143,6 +147,10 @@ public sealed class ProductionSettingsViewModel : ObservableObject
     private bool _settingsSaveInProgress;
     public bool IsManualOperationRunning => _manualOperationRunning;
     private readonly string _modelPath;
+    internal ProductModel? ProfileModel { get; }
+    public string ProfileDisplay => ProfileModel?.HasMultipleParts == true
+        ? $"{ProfileModel.PartNumber} • Option {ProfileModel.Option} • {Path.GetFileName(_modelPath)}"
+        : DiscardModelDisplay;
     private readonly string _lotProductKey;
     private bool _printLabelForCurrentProduct;
     public bool PrintLabelForCurrentProduct
@@ -304,14 +312,15 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         _saveSettings = saveSettings ?? ProductionConfigService.Save;
         Settings = initialSettings ?? ProductionConfigService.Load();
         _configurationModel = configurationModel;
+        ProfileModel = configurationModel ?? test?.CurrentProduct;
         _configurationBaseline = CloneSettings(Settings);
         _modelPath = configurationModel?.SourcePath ?? test?.CurrentModelPath ?? Settings.LastThtPath;
         _legacyRelayWiringMode = Settings.RelayWiringMode;
-        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath);
+        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath, ProfileModel);
         _lotProductKey = ProductionConfigService.GetLotProductKey(
-            test?.PartNumber,
+            ProfileModel?.PartNumber,
             _modelPath,
-            test?.ModelName);
+            ProfileModel?.ModelName);
         ProductLotSettings productLot = ProductionConfigService.GetOrCreateProductLot(
             Settings,
             _lotProductKey,
@@ -331,11 +340,11 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         _manualRuntimeActive = test?.IsManualModeActive == true;
         _manualStatus = "Sẵn sàng thao tác tay - không cần lưu cài đặt";
         ResistanceChannels = new ObservableCollection<ResistanceChannelEditor>(
-            ProductionConfigService.GetResistanceProfileForPath(Settings, _modelPath).Select((setting, index) =>
+            ProductionConfigService.GetResistanceProfileForPath(Settings, _modelPath, ProfileModel).Select((setting, index) =>
                 new ResistanceChannelEditor(setting, index + 1)));
         try
         {
-            WaterProof = ProductionConfigService.GetWaterProofProfileForPath(Settings, _modelPath);
+            WaterProof = ProductionConfigService.GetWaterProofProfileForPath(Settings, _modelPath, ProfileModel);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -878,7 +887,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         ValidateAccessForSave();
         if (_accessSession.Allows(SettingsPermission.Relay) && !string.IsNullOrWhiteSpace(_modelPath))
         {
-            Settings.RelayWiringModesByModel[ProductionConfigService.GetMasterModelKeyFromPath(_modelPath)] = Settings.RelayWiringMode;
+            Settings.RelayWiringModesByModel[ProductionConfigService.ProfileKey(_modelPath, ProfileModel)] = Settings.RelayWiringMode;
         }
         else if (_accessSession.Allows(SettingsPermission.Relay) && Settings.RelayWiringMode != _legacyRelayWiringMode)
             throw new InvalidOperationException("Hãy chọn file THT trước khi lưu kiểu đấu relay.");
@@ -919,7 +928,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
                 .Select(editor => editor.ToSetting())
                 .ToArray();
             ProductionConfigService.SetResistanceProfileForPath(
-                Settings, _modelPath, Settings.ResistanceChannels);
+                Settings, _modelPath, Settings.ResistanceChannels, ProfileModel);
         }
         if (_accessSession.Allows(SettingsPermission.Io))
         {
@@ -941,7 +950,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
                 activateConfiguredStart: lotStartEdited);
         }
         if (_accessSession.Allows(SettingsPermission.Leak) && !HasWaterProofConfigurationError)
-            ProductionConfigService.SetWaterProofProfileForPath(Settings, _modelPath, WaterProof);
+            ProductionConfigService.SetWaterProofProfileForPath(Settings, _modelPath, WaterProof, ProfileModel);
         if (_accessSession.Allows(SettingsPermission.Label))
             Settings.LabelTemplateTypesByProduct[_lotProductKey] =
                 PrintLabelForCurrentProduct ? LabelProfileResolver.NormalizeTemplateType(Settings.Label.TemplateType)
@@ -958,7 +967,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         _configurationBaseline = CloneSettings(snapshot);
         ProductionConfigService.CopyInto(Settings, CloneSettings(snapshot));
         if (_configurationModel is not null) ProductionConfigService.ApplyProductLabelTemplate(Settings, _lotProductKey);
-        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath);
+        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath, ProfileModel);
         RestoreLotEditorInput();
         Task applying = AcceptDiscardEditAsync(discard);
         if (applying.IsCompleted) applying.GetAwaiter().GetResult();
@@ -976,7 +985,7 @@ public sealed class ProductionSettingsViewModel : ObservableObject
         _configurationBaseline = CloneSettings(snapshot);
         ProductionConfigService.CopyInto(Settings, CloneSettings(snapshot));
         if (_configurationModel is not null) ProductionConfigService.ApplyProductLabelTemplate(Settings, _lotProductKey);
-        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath);
+        Settings.RelayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(Settings, _modelPath, ProfileModel);
         RestoreLotEditorInput();
         await AcceptDiscardEditAsync(discard);
     }

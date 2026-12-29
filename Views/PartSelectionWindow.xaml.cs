@@ -19,10 +19,17 @@ public partial class PartSelectionWindow : Window
             model.PartNumber,
             $"{model.ProductName}  ECO:{model.Eco}  NCO:{model.Nco}  ALC:{model.Alc}  Option: {(model.Option.Length == 0 ? "—" : model.Option)}",
             model)).ToArray();
-        PartList.SelectedIndex = Math.Max(0, models
-            .Select((model, index) => (model, index))
-            .FirstOrDefault(item => PartKey(item.model).Equals(preferredPartKey, StringComparison.OrdinalIgnoreCase))
-            .index);
+        var match = ResolveSavedPart(models, preferredPartKey);
+        PartList.SelectedIndex = match is null ? -1 : models.ToList().IndexOf(match);
+    }
+
+    public static ProductModel? ResolveSavedPart(IReadOnlyList<ProductModel> models, string key)
+    {
+        if (models.Count == 1 && string.IsNullOrWhiteSpace(key)) return models[0];
+        var matches = models.Where(model =>
+            model.SelectionKey.Equals(key, StringComparison.OrdinalIgnoreCase) ||
+            model.LegacyPartKey.Equals(key, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     private void Select_Click(object sender, RoutedEventArgs e) => Accept();
@@ -37,7 +44,7 @@ public partial class PartSelectionWindow : Window
     }
 
     public static string PartKey(ProductModel model) =>
-        string.Join("|", model.PartNumber, model.ProductName, model.Eco, model.Nco, model.Alc);
+        model.SelectionKey;
 
     private sealed record PartChoice(string PartNumber, string Description, ProductModel Model);
 }

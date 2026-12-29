@@ -228,7 +228,7 @@
             <Grid Margin="20,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="CÀI ĐẶT" FontSize="20" FontWeight="Bold" Foreground="{StaticResource PanelBackground}" Margin="0,0,16,0"/>
-                <TextBlock x:Name="ConfigurationModelText" Grid.Column="1" Text="{Binding DiscardModelDisplay}" ToolTip="{Binding DiscardModelPath}"
+                <TextBlock x:Name="ConfigurationModelText" Grid.Column="1" Text="{Binding ProfileDisplay}" ToolTip="{Binding DiscardModelPath}"
                            Foreground="{StaticResource PanelBackground}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <Button x:Name="SelectConfigurationModelButton" Grid.Column="2" Content="CHỌN MÃ CÀI ĐẶT" Height="30" Width="170"
                         FontSize="13" Padding="8,0" Margin="12,0,0,0" Style="{StaticResource SettingsInfoButtonStyle}" Click="SelectConfigurationModel_Click"
@@ -362,7 +362,7 @@
                                             <Button x:Name="ClearDiscardIoButton" Grid.Column="1" Content="XÓA CẶP IO" Style="{StaticResource SettingsPrimaryButtonStyle}" Click="ClearDiscardIo_Click"
                                                 Height="34" MinWidth="112" FontSize="13" Padding="12,0" Margin="0" SnapsToDevicePixels="True"/>
                                         </Grid>
-                                        <TextBlock x:Name="DiscardLearningResultText" Height="26" VerticalAlignment="Top" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextWrapping="NoWrap" Foreground="{StaticResource TextMuted}" FontSize="12"/>
+                                        <TextBlock x:Name="DiscardLearningResultText" Height="26" MaxWidth="480" HorizontalAlignment="Left" VerticalAlignment="Top" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextWrapping="NoWrap" Foreground="{StaticResource TextMuted}" FontSize="12"/>
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>

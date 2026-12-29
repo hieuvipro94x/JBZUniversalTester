@@ -249,6 +249,8 @@
                                 </StackPanel>
                                 <TextBlock x:Name="MainInspectionModeText" Text="{Binding Test.HomeInspectionModeText, StringFormat=KIỂM TRA: {0}}"
                                            FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Test.HomeScanRangeText}" FontSize="13" Foreground="{StaticResource TextSecondary}"
+                                           Margin="0,0,0,8" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding Test.BoardRecoveryNotice}" Foreground="{StaticResource TextSecondary}"
                                            FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8">
                                     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>

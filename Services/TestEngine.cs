@@ -3351,8 +3351,8 @@ public sealed class TestEngine : IDisposable
         return PulseRelaySafeAsync(relay, PulseDurationForRelay(relay), $"R{relay} MANUAL", ct);
     }
 
-    private int ConfiguredJigRelay => ProductionConfigService.GetRelayWiringModeForPath(_production, _model?.SourcePath) == 1 ? 2 : 1;
-    private int ConfiguredMarkingRelay => ProductionConfigService.GetRelayWiringModeForPath(_production, _model?.SourcePath) == 1 ? 1 : 2;
+    private int ConfiguredJigRelay => ProductionConfigService.GetRelayWiringModeForPath(_production, _model?.SourcePath, _model) == 1 ? 2 : 1;
+    private int ConfiguredMarkingRelay => ProductionConfigService.GetRelayWiringModeForPath(_production, _model?.SourcePath, _model) == 1 ? 1 : 2;
     private int PulseDurationForRelay(int relay) => relay == 2
         ? _production.Relay2MarkingPulseMs
         : _production.Relay1JigPulseMs;
@@ -3700,9 +3700,8 @@ public sealed class TestEngine : IDisposable
                 };
                 onChannelUpdated?.Invoke(measuring);
 
-                ResistanceResult result = publishProductionChannel is null
-                    ? await MeasureChannelStableAsync(step, ct)
-                    : await MeasureProductionChannelOnceAsync(step, ct);
+                ResistanceResult result = await MeasureChannelStableAsync(
+                    step, ct, production: publishProductionChannel is not null);
                 results.Add(result);
                 onChannelUpdated?.Invoke(result);
                 if (publishProductionChannel is not null)
@@ -3747,27 +3746,6 @@ public sealed class TestEngine : IDisposable
         _settings.Keysight.SettleDelayMs,
         Math.Max(_production.ResistanceDelayMs, _settings.Test.ResistanceMinimumSettleMs)));
 
-    private async Task<ResistanceResult> MeasureProductionChannelOnceAsync(ResistanceStep step, CancellationToken ct)
-    {
-        int settleMs = Math.Max(1000, ConfiguredResistanceSettleMs);
-        AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} SETTLE_BEGIN ms={settleMs}");
-        await Task.Delay(settleMs, ct);
-        AsyncFileLogService.Current.Test($"[AUTO-R] CH{step.Channel} KEYSIGHT_READ_BEGIN");
-
-        var readTimer = System.Diagnostics.Stopwatch.StartNew();
-        double sample = await ReadResistanceAsync(ct);
-        ct.ThrowIfCancellationRequested();
-        long readMs = readTimer.ElapsedMilliseconds;
-        bool open = IsOpenResistance(sample);
-        bool passed = !open && sample >= step.MinOhm && sample <= step.MaxOhm;
-        ResistanceResult result = BuildResistanceResult(step, open ? null : sample, open,
-            true, passed ? "PASS" : "FAIL", 1, readMs);
-        AsyncFileLogService.Current.Test(
-            $"[AUTO-R] CH{step.Channel} KEYSIGHT_READ_END samples=1 read_ms={readMs} settle_ms={settleMs}");
-        LogResistanceDiagnostic(result);
-        return result;
-    }
-
     private async Task<double> ReadResistanceAsync(CancellationToken ct)
     {
         try
@@ -3783,9 +3761,9 @@ public sealed class TestEngine : IDisposable
     private bool IsOpenResistance(double sample) =>
         !double.IsFinite(sample) || Math.Abs(sample) >= _settings.Test.ResistanceOpenThreshold;
 
-    private async Task<ResistanceResult> MeasureChannelStableAsync(ResistanceStep step, CancellationToken ct)
+    private async Task<ResistanceResult> MeasureChannelStableAsync(ResistanceStep step, CancellationToken ct, bool production)
     {
-        int minimumSettleMs = ConfiguredResistanceSettleMs;
+        int minimumSettleMs = production ? Math.Max(1000, ConfiguredResistanceSettleMs) : ConfiguredResistanceSettleMs;
         AsyncFileLogService.Current.Test(
             $"[AUTO-R] CH{step.Channel} minimum settle start ms={minimumSettleMs}");
         if (minimumSettleMs > 0)
@@ -3810,6 +3788,7 @@ public sealed class TestEngine : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             double sample = await ReadResistanceAsync(ct);
+            ct.ThrowIfCancellationRequested();
             sampleCount++;
             bool open = IsOpenResistance(sample);
             AsyncFileLogService.Current.Test(open
@@ -3834,7 +3813,9 @@ public sealed class TestEngine : IDisposable
                     numericWindow.Dequeue();
 
                 if (numericWindow.Count == requiredSamples &&
-                    AreResistanceSamplesStable(numericWindow))
+                    AreResistanceSamplesStable(numericWindow) &&
+                    (numericWindow.All(v => v >= step.MinOhm && v <= step.MaxOhm) ||
+                     numericWindow.All(v => v < step.MinOhm) || numericWindow.All(v => v > step.MaxOhm)))
                 {
                     stableValue = numericWindow.Average();
                     stable = true;

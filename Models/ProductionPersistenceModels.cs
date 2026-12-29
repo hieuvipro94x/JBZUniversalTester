@@ -89,9 +89,9 @@ public sealed record ProductionConfigSnapshot(
 {
     public static ProductionConfigSnapshot Capture(
         ProductionSettings settings,
-        string appVersion, string? modelPath = null)
+        string appVersion, string? modelPath = null, ProductModel? model = null)
     {
-        int relayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(settings, modelPath ?? settings.LastThtPath);
+        int relayWiringMode = ProductionConfigService.GetRelayWiringModeForPath(settings, modelPath ?? settings.LastThtPath, model);
         string resistance = CanonicalJson(settings.ResistanceChannels ?? []);
         string waterproof = CanonicalJson(new
         {
@@ -254,7 +254,7 @@ public sealed record ProductionResultCommitRequest(
             immutableHistory,
             PartIdentitySnapshot.Capture(model),
             ModelIdentitySnapshot.Capture(model),
-            ProductionConfigSnapshot.Capture(settings, appVersion, model.SourcePath),
+            ProductionConfigSnapshot.Capture(settings, appVersion, model.SourcePath, model),
             faults
                 .Select(FaultPersistenceSnapshot.Capture)
                 .DistinctBy(item => new

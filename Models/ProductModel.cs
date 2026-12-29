@@ -98,6 +98,9 @@ public sealed class ProductModel
     public string Nco { get; set; } = "";
     public string Alc { get; set; } = "";
     public string Option { get; set; } = "";
+    public bool HasMultipleParts { get; set; }
+    public string LegacyPartKey => string.Join("|", PartNumber, ProductName, Eco, Nco, Alc);
+    public string SelectionKey => LegacyPartKey + "|" + Option;
     public string SourcePath { get; set; } = "";
     public string SourceHash { get; set; } = "";
     public long SourceLength { get; set; }
