@@ -60,8 +60,10 @@ internal static partial class Program
             foreach (var name in new[] { "StartTestButton", "LearnTopologyButton" })
                 ((System.Windows.Controls.Button)window.FindName(name)).IsEnabled = true;
             ((UIElement)window.FindName("ProductCatalog")).IsEnabled = true;
-            Descendants(root).OfType<System.Windows.Controls.Image>().First().Source = new BitmapImage(
-                new Uri("pack://application:,,,/JBZUniversalTester;component/Assets/jabez-vina-logo.png", UriKind.Absolute));
+            var logo = (System.Windows.Controls.Image)window.FindName("MainWindowLogo");
+            Assert(logo.Source is BitmapSource { PixelWidth: >= 1900, PixelHeight: >= 490 } &&
+                   RenderOptions.GetBitmapScalingMode(logo) == BitmapScalingMode.HighQuality,
+                "MainWindow loads the high-resolution logo directly from its packaged resource");
             const int width = 1440, height = 900;
             using var source = new HwndSource(new HwndSourceParameters("MainLabelPreview")
                 { Width = width, Height = height, WindowStyle = unchecked((int)0x80000000) });
@@ -76,7 +78,8 @@ internal static partial class Program
             var lotCard = (System.Windows.Controls.Border)window.FindName("CurrentLotCard");
             var quantityCard = (System.Windows.Controls.Border)window.FindName("ProductionQuantityCard");
             var summaryCard = (FrameworkElement)window.FindName("ModelSummaryCard");
-            Rect Bounds(FrameworkElement element) => new(element.TranslatePoint(new Point(), root), element.RenderSize);
+            // The Viewbox scales the origin and dimensions together on smaller displays.
+            Rect Bounds(FrameworkElement element) => element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
             Rect initialQuantityBounds = Bounds(quantityCard), initialLotBounds = Bounds(lotCard), initialSummaryBounds = Bounds(summaryCard);
             void AssertStableSummaryGeometry()
             {
@@ -160,13 +163,17 @@ internal static partial class Program
             Assert(lotCard.Visibility == Visibility.Visible && System.Windows.Controls.Grid.GetColumnSpan(quantityCard) == 1,
                 "Re-enabling product printing restores the separate quantity and LOT cards");
             AssertStableSummaryGeometry();
-            var summary = (FrameworkElement)window.FindName("ModelSummaryCard");
+            var actionBar = (FrameworkElement)window.FindName("MainActionBar");
             foreach (var size in new[] { new Size(1366, 768), new Size(1920, 1080) })
             {
                 root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout();
-                Point top = summary.TranslatePoint(new Point(), root);
-                Assert(top.Y >= 0 && top.Y + summary.ActualHeight < size.Height - 50 &&
-                       quantityCard.ActualWidth > 250 && lotCard.ActualWidth > 250,
+                Rect logoBounds = Bounds(logo), cardBounds = Bounds(summaryCard);
+                Console.WriteLine($"Main {size}: logo {logoBounds}, summary {cardBounds}, actions {Bounds(actionBar)}");
+                Assert(logoBounds.Top >= 64 && logoBounds.Width >= 0.9 * cardBounds.Width && logoBounds.Bottom <= cardBounds.Top &&
+                       Math.Abs(logoBounds.Left + logoBounds.Width / 2 - cardBounds.Left - cardBounds.Width / 2) < 2,
+                    "The logo fills the summary column and remains centered above the model information");
+                Assert(cardBounds.Top >= 0 && cardBounds.Bottom < Math.Min(size.Height - 50, Bounds(actionBar).Top) &&
+                       Bounds(quantityCard).Width > 250 && Bounds(lotCard).Width > 250,
                     "Main summary and prominent numbers fit the supported production screen sizes above the action bar");
             }
             root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height)); root.UpdateLayout();

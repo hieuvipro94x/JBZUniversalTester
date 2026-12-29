@@ -128,7 +128,7 @@
                 BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="0,0,0,1"
                 Padding="24,18">
             <StackPanel>
-                <TextBlock Text="Chọn mã hàng cần kiểm tra"
+                <TextBlock x:Name="PartHeading" Text="Chọn mã hàng cần kiểm tra"
                            FontSize="22" FontWeight="Bold"
                            Foreground="{StaticResource TextStrongBrush}"/>
                 <TextBlock Margin="0,4,0,0" FontSize="14"

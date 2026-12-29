@@ -321,6 +321,11 @@ internal static partial class Program
         OnSettingsDispatcher(async () =>
         {
             var page = new ThtEditorPage();
+            SetEditorPartPicker(page, dialog =>
+            {
+                ((ListBox)dialog.FindName("PartList")).SelectedIndex = 0;
+                return true;
+            });
             if (pageIndex >= 0) await page.OpenPathAsync(path);
             typeof(ThtEditorPage).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [Math.Max(0, pageIndex)]);
             using var source = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("THT editor preview")

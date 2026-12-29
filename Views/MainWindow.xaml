@@ -166,13 +166,13 @@
             <local:MainProductCatalog x:Name="ProductCatalog" Grid.Column="1" MaxWidth="420" HorizontalAlignment="Stretch" Margin="16,0,0,0"/>
             <Viewbox Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top">
                 <StackPanel Width="780" MaxWidth="780">
-                    <Border Width="370" Height="110" Background="{StaticResource PanelBackground}"
-                            HorizontalAlignment="Center" BorderThickness="0">
-                        <Image Source="/Assets/jabez-vina-logo.png" Stretch="Uniform"
-                               SnapsToDevicePixels="True" Margin="6"/>
-                    </Border>
+                    <Image x:Name="MainWindowLogo" Width="730" HorizontalAlignment="Center"
+                           Stretch="Uniform" SnapsToDevicePixels="True" UseLayoutRounding="True"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           AutomationProperties.Name="Jabez Vina Electronics Co., Ltd"
+                           Source="{StaticResource JabezVinaLogo}"/>
 
-                    <Border x:Name="ModelSummaryCard" Margin="0,18,0,0" Background="{StaticResource PanelBackground}"
+                    <Border x:Name="ModelSummaryCard" Margin="0,12,0,0" Background="{StaticResource PanelBackground}"
                             BorderBrush="{StaticResource BorderColor}"
                             BorderThickness="1" CornerRadius="8" Padding="22,18">
                         <Grid>

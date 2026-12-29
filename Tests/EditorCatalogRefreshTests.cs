@@ -29,6 +29,11 @@ internal static partial class Program
                 var list = (ListBox)catalog.FindName("ProductList");
                 Assert(list.Items.Count == 1, "Catalog starts without the not-yet-saved model");
                 var editor = new ThtEditorPage();
+                SetEditorPartPicker(editor, dialog =>
+                {
+                    ((ListBox)dialog.FindName("PartList")).SelectedIndex = 0;
+                    return true;
+                });
                 await editor.OpenPathAsync(active);
                 Assert(!editor.HasCatalogChanges, "Opening THT alone does not request a catalog refresh");
                 var doc = (ModelDocument)typeof(ThtEditorPage).GetField("_document", flags)!.GetValue(editor)!;

@@ -27,7 +27,9 @@ internal static partial class Program
                 var bar = (ProgressBar)splash.FindName("StartupProgressBar");
                 var stage = (TextBlock)splash.FindName("StageText");
                 var percent = (TextBlock)splash.FindName("ProgressText");
-                Assert(((Image)splash.FindName("LogoImage")).Source is BitmapSource { PixelWidth: > 0 },
+                var logo = (Image)splash.FindName("LogoImage");
+                Assert(logo.Source is BitmapSource { PixelWidth: >= 1900, PixelHeight: >= 490 } &&
+                       logo.ActualWidth >= 215 && RenderOptions.GetBitmapScalingMode(logo) == BitmapScalingMode.HighQuality,
                     "Startup resolves the embedded JBZ logo from the application assembly");
                 Assert(splash.IsVisible && bar.Value == 0 && !bar.IsIndeterminate,
                     "Startup renders before initialization with a determinate stage progress bar");
@@ -73,7 +75,7 @@ internal static partial class Program
                     splash.UpdateLayout();
                     await Dispatcher.Yield(DispatcherPriority.Background);
                     splash.UpdateLayout();
-                    foreach (FrameworkElement element in new FrameworkElement[] { design, title, subtitle, stage, percent, bar, version })
+                    foreach (FrameworkElement element in new FrameworkElement[] { design, logo, title, subtitle, stage, percent, bar, version })
                     {
                         Rect bounds = element.TransformToAncestor(viewport).TransformBounds(
                             new Rect(0, 0, element.ActualWidth, element.ActualHeight));

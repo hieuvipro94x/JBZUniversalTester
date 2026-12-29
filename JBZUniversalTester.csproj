@@ -73,16 +73,12 @@
 
   <!-- Icon -->
   <ItemGroup>
-    <None Remove="Assets\mainlogo.gif" />
-    <None Remove="Assets\jabez-vina-logo.png" />
-    <Resource Include="Assets\jabez-vina-logo.png" />
+    <None Remove="Assets\Logo công nghệ Jabez Vina.png" />
+    <Resource Include="Assets\Logo công nghệ Jabez Vina.png" Link="Assets\JabezVina.png" />
     <None Remove="Assets\000_JPG_BACKJPG_1042.jpg" />
     <Resource Include="Assets\000_JPG_BACKJPG_1042.jpg" />
     <None Remove="Assets\reset_probe_cycle.png" />
     <None Remove="logo.ico" />
-    <Resource Include="Assets\mainlogo.gif">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </Resource>
     <Resource Include="Assets\reset_probe_cycle.png" />
     <Resource Include="logo.ico" />
   </ItemGroup>

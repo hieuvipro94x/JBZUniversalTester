@@ -1,4 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Exclude only the white margins of the 2168 x 725 company artwork. -->
+    <BitmapImage x:Key="JabezVinaLogo" UriSource="/JBZUniversalTester;component/Assets/JabezVina.png"
+                 SourceRect="80,116,2004,518"/>
     <!-- Shared UI palette. Product wire colors and printed label artwork are data, not theme colors. -->
     <Color x:Key="TestNetworkDividerValue">#F2B08E</Color>
     <Color x:Key="PageBackgroundValue">#F4F7FA</Color>

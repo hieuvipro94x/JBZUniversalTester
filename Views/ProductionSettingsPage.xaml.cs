@@ -2476,7 +2476,8 @@ public partial class ProductionSettingsPage : UserControl
             // Covered settings controls must not perform layout/background initialization.
             SettingsScrollViewer.Visibility = Visibility.Collapsed;
             ModelEditorHost.Content = editor; ModelEditorHost.Visibility = Visibility.Visible;
-            if (File.Exists(_vm.DiscardModelPath)) await editor.OpenPathAsync(_vm.DiscardModelPath);
+            if (File.Exists(_vm.DiscardModelPath))
+                await editor.OpenPathAsync(_vm.DiscardModelPath, _vm.ProfileModel?.SelectionKey ?? "");
         }
         catch (Exception ex)
         {

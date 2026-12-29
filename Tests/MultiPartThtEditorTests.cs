@@ -5,6 +5,7 @@ using JBZUniversalTester.ModelEditor;
 using JBZUniversalTester.ModelEditor.Pages;
 using JBZUniversalTester.ModelEditor.Services;
 using JBZUniversalTester.Services;
+using JBZUniversalTester.Views;
 
 namespace JBZUniversalTester.SelfTests;
 internal static partial class Program
@@ -85,6 +86,10 @@ internal static partial class Program
         finally { Directory.Delete(root, true); }
     }
 
+    private static void SetEditorPartPicker(ThtEditorPage page, Func<PartSelectionWindow, bool?> choose) =>
+        typeof(ThtEditorPage).GetProperty("ShowPartDialog", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(page, choose);
+
     private static void TestMultiPartThtEditor()
     {
         TestMultiPartThtEditorFile(Path.Combine(Environment.CurrentDirectory,"Tests","Fixtures","MultiPartOptions.tht"));
@@ -115,9 +120,47 @@ internal static partial class Program
             Assert(File.ReadAllBytes(path).SequenceEqual(original),"Untouched multi-part save preserves exact original bytes");
             OnSettingsDispatcher(async ()=>
             {
-                var page=new ThtEditorPage(); await page.OpenPathAsync(path);
+                var page=new ThtEditorPage();
+                int prompts = 0;
+                int? choice = 2;
+                int previousSelection = -1;
+                int rowCount = 0;
+                SetEditorPartPicker(page, dialog =>
+                {
+                    prompts++;
+                    var list = (ListBox)dialog.FindName("PartList");
+                    rowCount = list.Items.Count;
+                    previousSelection = list.SelectedIndex;
+                    dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+                    dialog.Left = dialog.Top = -10000;
+                    dialog.Loaded += (_, _) =>
+                    {
+                        if (choice is not int selected) { dialog.DialogResult = false; return; }
+                        list.SelectedIndex = selected;
+                        typeof(PartSelectionWindow).GetMethod("Accept", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .Invoke(dialog, null);
+                    };
+                    return dialog.ShowDialog();
+                });
+                await page.OpenPathAsync(path, productionParts[1].SelectionKey);
                 var combo=(ComboBox)page.FindName("PartCombo");
-                Assert(combo.Items.Count==3 && !page.HasUnsavedChanges,"Editor exposes every native part");
+                Assert(prompts == 1 && rowCount == 3 && previousSelection == 1 && combo.SelectedIndex == 2 &&
+                    combo.Items.Count == 3 && !page.HasUnsavedChanges,
+                    "The shared picker highlights A but opens the explicitly selected B without edits");
+                var initialBase = (BasePage)((ContentControl)page.FindName("ContentHost")).Content;
+                Assert(initialBase.ReadData().Number == originalRows[2][1] && initialBase.ReadData().EoNo == "B",
+                    "The editor opens the selected row and its exact Option");
+                ((TextBox)initialBase.FindName("NameBox")).Text = "UNSAVED B";
+                choice = null;
+                await page.OpenPathAsync(path);
+                Assert(prompts == 2 && previousSelection == -1 && combo.SelectedIndex == 2 &&
+                       page.HasUnsavedChanges && initialBase.ReadData().Name == "UNSAVED B" &&
+                       File.ReadAllBytes(path).SequenceEqual(original),
+                    "Cancel keeps pending edits and does not open the first row or write to disk");
+                choice = 1;
+                ((Button)page.FindName("ChoosePartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert(prompts == 3 && previousSelection == 2 && combo.SelectedIndex == 1 && initialBase.ReadData().EoNo == "A",
+                    "The editor can reopen the same picker to switch Part");
                 for(int i=0;i<3;i++)
                 {
                     combo.SelectedIndex=i;

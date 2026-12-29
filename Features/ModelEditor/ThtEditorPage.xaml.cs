@@ -8,6 +8,8 @@ using Microsoft.Win32;
 using JBZUniversalTester.ModelEditor.Models;
 using JBZUniversalTester.ModelEditor.Pages;
 using JBZUniversalTester.ModelEditor.Services;
+using JBZUniversalTester.Views;
+using ProductModel = JBZUniversalTester.Models.ProductModel;
 
 namespace JBZUniversalTester.ModelEditor;
 
@@ -31,6 +33,7 @@ public partial class ThtEditorPage : UserControl
     public bool IsBusy => _busy;
     public string? ProtectedModelPath { get; set; }
     internal Func<string, bool>? ConfirmBlankThtOpen { get; set; }
+    internal Func<PartSelectionWindow, bool?> ShowPartDialog { get; set; } = dialog => dialog.ShowDialog();
     public bool HasUnsavedChanges
     {
         get { Commit(); return _changes.HasChanges(_document); }
@@ -54,10 +57,42 @@ public partial class ThtEditorPage : UserControl
         {
             var rows = ThtFileService.ProductRowsForSave(_document);
             PartPanel.Visibility = rows.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            PartCombo.ItemsSource = rows.Select((r, i) => $"{i + 1}. {r[1]} — {r[4]} | ECO: {r[2]} | ALC: {r[3]} | Option: {r[5]}").ToList();
+            PartCombo.ItemsSource = rows.Select(r => $"Option {OptionLabel(r[5])}  ·  {r[1]} — {r[4]} | ECO: {r[2]} | ALC: {r[3]}").ToList();
             PartCombo.SelectedIndex = _document.SelectedPartIndex;
         }
         finally { _loading = false; }
+    }
+
+    private static string OptionLabel(string option) => string.IsNullOrWhiteSpace(option) ? "—" : option;
+
+    private int? ChoosePart(ModelDocument document, string preferredPartKey = "")
+    {
+        // Use the editor's native rows, including pending edits and incomplete wiring.
+        // Keep their exact order even when multiple rows have the same part number.
+        var models = ThtFileService.ProductRowsForSave(document).Select(row => new ProductModel
+        {
+            PartNumber = row[1], Eco = row[2], Alc = row[3], ProductName = row[4], Option = row[5]
+        }).ToArray();
+        var dialog = new PartSelectionWindow(models, preferredPartKey)
+        {
+            Title = $"Chọn Part — {Path.GetFileName(document.SourcePath)}"
+        };
+        dialog.PartHeading.Text = "Chọn mã hàng cần chỉnh sửa";
+        if (ReferenceEquals(document, _document)) dialog.PartList.SelectedIndex = document.SelectedPartIndex;
+        if (Window.GetWindow(this) is { IsVisible: true } owner) dialog.Owner = owner;
+        return ShowPartDialog(dialog) == true && dialog.PartList.SelectedIndex >= 0
+            ? dialog.PartList.SelectedIndex : null;
+    }
+
+    private void ChoosePart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _loading) return;
+        try
+        {
+            if (_page == 0) Commit(); // Include pending Part metadata in the picker.
+            if (ChoosePart(_document) is int index) PartCombo.SelectedIndex = index;
+        }
+        catch (Exception ex) { ShowError("Chưa chọn được Part", ex); }
     }
 
     private void Part_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -161,7 +196,7 @@ public partial class ThtEditorPage : UserControl
         }
     }
 
-    public async Task OpenPathAsync(string path)
+    public async Task OpenPathAsync(string path, string preferredPartKey = "")
     {
         if (_busy) return;
         long started = Stopwatch.GetTimestamp();
@@ -182,6 +217,15 @@ public partial class ThtEditorPage : UserControl
             {
                 StatusText.Text = "Đã hủy mở THT chưa có I/O.";
                 return;
+            }
+            if (loaded.Doc.ThtState!.ProductRows.Count > 1)
+            {
+                if (ChoosePart(loaded.Doc, preferredPartKey) is not int index)
+                {
+                    StatusText.Text = "Đã hủy chọn Part. Tài liệu đang sửa được giữ nguyên.";
+                    return;
+                }
+                ThtFileService.SelectPart(loaded.Doc, index);
             }
             _document = loaded.Doc; _hash = loaded.Hash; _rebuild = false;
             SaveButton.Tag = null;
