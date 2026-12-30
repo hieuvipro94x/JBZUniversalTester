@@ -709,6 +709,7 @@ internal static partial class Program
         }
         if (args is ["--test-editor-catalog-refresh"])
         {
+            TestThtCopySafety();
             TestEditorCatalogRefresh();
             TestCatalogRefreshWhileLoading();
             Console.WriteLine("PASS: saved THT appears after editor close; pending refreshes are not lost");
@@ -974,6 +975,7 @@ internal static partial class Program
             ("Fault popup shows short notices without physical wire details", TestDiagnosticUiAudit),
             ("Good Master resistance clears only after confirmed sample removal", TestMasterResistanceRemovalTransition),
             ("Editor saves update the MainWindow product catalog", TestEditorCatalogRefresh),
+            ("THT copy preserves original bytes and rejects name collisions", TestThtCopySafety),
             ("Settings target selection preserves runtime and per-file profiles", TestSettingsConfigurationTarget),
             ("Manual label printing never saves configuration", TestManualLabelSettingsIsolation),
             ("Offline selected-model saves preserve large discard IO and runtime safety", TestOfflineSettingsDiscardCapacity),

@@ -55,14 +55,19 @@
                 <ColumnDefinition Width="100"/>
                 <ColumnDefinition Width="90"/>
                 <ColumnDefinition Width="90"/>
+                <ColumnDefinition Width="132"/>
                 <ColumnDefinition Width="90"/>
             </Grid.ColumnDefinitions>
             <TextBlock Text="ĐƯỜNG DẪN" FontWeight="Bold" FontFamily="Segoe UI" FontSize="15" VerticalAlignment="Center"/>
-            <TextBox x:Name="PathText" IsReadOnly="True" Grid.Column="1" FontWeight="SemiBold" FontFamily="Segoe UI" FontSize="16" Height="36" Padding="8,3" Margin="0,0,8,0" BorderBrush="{StaticResource InputBorder}" BorderThickness="1" VerticalContentAlignment="Center"/>
+            <TextBox x:Name="PathText" IsReadOnly="True" Grid.Column="1" FontWeight="SemiBold" FontFamily="Segoe UI" FontSize="16" Height="36" Padding="8,3" Margin="0,0,8,0" BorderBrush="{StaticResource InputBorder}" BorderThickness="1" VerticalContentAlignment="Center"
+                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             <Button Grid.Column="2" Content="TẠO MỚI" Style="{StaticResource CompactButton}" Margin="0,0,0,0" Click="New_Click"/>
             <Button Grid.Column="3" Content="MỞ" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="Open_Click"/>
             <Button x:Name="SaveButton" Grid.Column="4" Style="{StaticResource SaveFeedbackButton}" Margin="8,0,0,0" Click="Save_Click"/>
-            <Button Grid.Column="5" Content="XÓA" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="Delete_Click"/>
+            <Button x:Name="CopyButton" Grid.Column="5" Content="SAO CHÉP" Style="{StaticResource CompactButton}"
+                    Margin="8,0,0,0" Click="Copy_Click" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                    ToolTip="Mở hoặc lưu file THT trước khi sao chép. Bản sao sẽ bao gồm các chỉnh sửa hiện tại."/>
+            <Button Grid.Column="6" Content="XÓA" Style="{StaticResource CompactButton}" Margin="8,0,0,0" Click="Delete_Click"/>
         </Grid>
         <Grid Grid.Row="1" Grid.Column="0" Margin="0,6,0,0">
             <Grid.RowDefinitions>

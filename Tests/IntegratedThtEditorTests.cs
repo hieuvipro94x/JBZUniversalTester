@@ -137,6 +137,15 @@ internal static partial class Program
             Assert(ModelLeakLayoutService.Apply(path, new()).Channel1Connector == leakConnector.Name,
                 "Editor saves Leak connector assignment with a valid matching THT hash");
             byte[] thtBeforeLock = File.ReadAllBytes(path), leakBeforeLock = File.ReadAllBytes(path + ".leak.json");
+            string copyWithLeak = Path.Combine(root, "COPY-LEAK.tht");
+            var pendingCopy = withLeak.Clone();
+            pendingCopy.Base.Name = "COPIED PRODUCT";
+            IntegratedThtStore.SaveCopy(pendingCopy, copyWithLeak, IntegratedThtStore.Fingerprint(path));
+            Assert(ModelLeakLayoutService.Apply(copyWithLeak, new()).Channel1Connector == leakConnector.Name &&
+                   parser.Load(copyWithLeak).ProductName == "COPIED PRODUCT" &&
+                   File.ReadAllBytes(path).SequenceEqual(thtBeforeLock) &&
+                   File.ReadAllBytes(path + ".leak.json").SequenceEqual(leakBeforeLock),
+                "Edited copy keeps valid Leak assignments and preserves both source files");
             using (var held = new FileStream(path + ".leak.json", FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 withLeak.Base.Name = "MUST ROLL BACK";

@@ -33,6 +33,7 @@ public partial class ThtEditorPage : UserControl
     public bool IsBusy => _busy;
     public string? ProtectedModelPath { get; set; }
     internal Func<string, bool>? ConfirmBlankThtOpen { get; set; }
+    internal Func<SaveFileDialog, bool?>? ShowCopyDialog { get; set; }
     internal Func<PartSelectionWindow, bool?> ShowPartDialog { get; set; } = dialog => dialog.ShowDialog();
     public bool HasUnsavedChanges
     {
@@ -44,6 +45,9 @@ public partial class ThtEditorPage : UserControl
         InitializeComponent();
         // The editor owns its bindings; closing Settings must not rebind its entire tree.
         DataContext = this;
+        // Keep the active filename visible even with a long directory path.
+        PathText.Loaded += (_, _) => PathText.ScrollToHorizontalOffset(double.PositiveInfinity);
+        PathText.TextChanged += (_, _) => PathText.ScrollToHorizontalOffset(double.PositiveInfinity);
         _base.Changed += DocumentChanged;
         _changes.Reset(_document); ShowPage(0);
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, async (_, _) => await SaveAsync()));
@@ -56,6 +60,7 @@ public partial class ThtEditorPage : UserControl
         try
         {
             var rows = ThtFileService.ProductRowsForSave(_document);
+            CopyButton.IsEnabled = _document.SourcePath is not null;
             PartPanel.Visibility = rows.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             var duplicates = rows.GroupBy(row => row[1], StringComparer.OrdinalIgnoreCase)
                 .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -262,11 +267,44 @@ public partial class ThtEditorPage : UserControl
         return answer == MessageBoxResult.Yes;
     }
 
-    public async Task<bool> SaveAsync()
+    public Task<bool> SaveAsync() => SaveCoreAsync(copy: false);
+
+    private string? ChooseCopyPath(string source)
+    {
+        var owner = Window.GetWindow(this);
+        var dialog = new SaveFileDialog
+        {
+            Title = "Đặt tên mới cho bản sao THT",
+            InitialDirectory = Path.GetDirectoryName(Path.GetFullPath(source))!,
+            FileName = Path.GetFileNameWithoutExtension(source) + " - Copy.tht",
+            Filter = "HarnProg THT (*.tht)|*.tht", DefaultExt = ".tht", AddExtension = true,
+            OverwritePrompt = false
+        };
+        dialog.FileOk += (_, args) =>
+        {
+            try { IntegratedThtStore.ValidateCopyTarget(source, dialog.FileName); }
+            catch (ValidationException ex)
+            {
+                args.Cancel = true;
+                MessageBox.Show(ex.Message, "ĐẶT TÊN BẢN SAO", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        };
+        bool? accepted = ShowCopyDialog is null ? dialog.ShowDialog(owner) : ShowCopyDialog(dialog);
+        return accepted == true ? dialog.FileName : null;
+    }
+
+    private async Task<bool> SaveCoreAsync(bool copy)
     {
         if (_busy) return false;
         try
         {
+            string? target = _document.SourcePath;
+            if (copy)
+            {
+                if (target is null) return false;
+                target = ChooseCopyPath(target);
+                if (target is null) return false;
+            }
             Commit();
             _busy = true; IsEnabled = false; StatusText.Text = "Đang kiểm tra cấu hình THT...";
             var preparingDocument = _document.Clone();
@@ -280,38 +318,45 @@ public partial class ThtEditorPage : UserControl
                 return preparingDocument;
             });
             _diskWork = preparing;
-            _document = await preparing;
-            _rebuild = false;
-            string? target = _document.SourcePath;
+            var prepared = await preparing;
+            if (!copy)
+            {
+                _document = prepared;
+                _rebuild = false;
+            }
             if (target is null)
             {
                 var dialog = new SaveFileDialog { Filter = "HarnProg THT (*.tht)|*.tht", DefaultExt = ".tht", FileName = _document.Base.Model, InitialDirectory = Directory.Exists(@"C:\ITEM") ? @"C:\ITEM" : null };
                 if (dialog.ShowDialog(Window.GetWindow(this)) != true) return false;
                 target = dialog.FileName;
             }
-            if (_changes.HasUnsavedChanges(_document) || _document.SourcePath is null)
+            if (copy || _changes.HasUnsavedChanges(_document) || _document.SourcePath is null)
             {
-                _busy = true; IsEnabled = false; StatusText.Text = "Đang kiểm tra và lưu THT...";
-                var snapshot = _document.Clone(); string? expected = _hash;
+                StatusText.Text = copy ? "Đang tạo bản sao THT..." : "Đang kiểm tra và lưu THT...";
+                var snapshot = copy ? prepared : _document.Clone();
+                string? expected = _hash;
                 var saving = Task.Run(() =>
                 {
-                    var doc = IntegratedThtStore.Save(snapshot, target, expected);
+                    var doc = copy ? IntegratedThtStore.SaveCopy(snapshot, target, expected)
+                                   : IntegratedThtStore.Save(snapshot, target, expected);
                     return (Doc: doc, Hash: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(doc.ThtState!.OriginalFileBytes)));
                 });
                 _diskWork = saving;
                 var saved = await saving;
                 int selectedPart = _document.SelectedPartIndex;
                 _document = saved.Doc;
+                _rebuild = false;
                 ThtFileService.SelectPart(_document, selectedPart);
                 _hash = saved.Hash; _changes.MarkSaved(_document); RefreshParts();
                 SavedPaths.Add(Path.GetFullPath(target)); HasCatalogChanges = true;
                 PathText.Text = target; ShowPage(_page);
             }
-            StatusText.Text = "ĐÃ LƯU THT — Bản sao trong ThtBackups được giữ sau khi thoát.";
+            StatusText.Text = copy ? $"Đang sửa bản sao {Path.GetFileName(target)}. File gốc được giữ nguyên."
+                                   : "ĐÃ LƯU THT — Bản sao trong ThtBackups được giữ sau khi thoát.";
             SaveButton.Tag = "Saved";
             return true;
         }
-        catch (Exception ex) { ShowError("Chưa lưu được THT", ex); return false; }
+        catch (Exception ex) { ShowError(copy ? "Chưa sao chép được THT" : "Chưa lưu được THT", ex); return false; }
         finally { _busy = false; IsEnabled = true; }
     }
 
@@ -370,6 +415,7 @@ public partial class ThtEditorPage : UserControl
         _hash = null; _rebuild = false; _changes.Reset(_document); RefreshParts(); ShowPage(0); PathText.Text = "THT mới";
     }
     private async void Save_Click(object sender, RoutedEventArgs e) => await SaveAsync();
+    private async void Copy_Click(object sender, RoutedEventArgs e) => await SaveCoreAsync(copy: true);
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _document.SourcePath is not string path) return;

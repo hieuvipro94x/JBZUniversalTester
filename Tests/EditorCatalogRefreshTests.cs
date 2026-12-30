@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows.Controls;
 using JBZUniversalTester.ModelEditor;
 using JBZUniversalTester.ModelEditor.Models;
+using JBZUniversalTester.ModelEditor.Services;
 using JBZUniversalTester.Services;
 using JBZUniversalTester.ViewModels;
 using JBZUniversalTester.Views;
@@ -29,20 +30,47 @@ internal static partial class Program
                 var list = (ListBox)catalog.FindName("ProductList");
                 Assert(list.Items.Count == 1, "Catalog starts without the not-yet-saved model");
                 var editor = new ThtEditorPage();
+                var copyButton = (Button)editor.FindName("CopyButton");
+                Assert(!copyButton.IsEnabled, "Copy requires an opened or saved THT");
                 SetEditorPartPicker(editor, dialog =>
                 {
-                    ((ListBox)dialog.FindName("PartList")).SelectedIndex = 0;
+                    ((ListBox)dialog.FindName("PartList")).SelectedIndex = 2;
                     return true;
                 });
                 await editor.OpenPathAsync(active);
                 Assert(!editor.HasCatalogChanges, "Opening THT alone does not request a catalog refresh");
-                var doc = (ModelDocument)typeof(ThtEditorPage).GetField("_document", flags)!.GetValue(editor)!;
-                doc.SourcePath = created;
-                typeof(ThtEditorPage).GetField("_hash", flags)!.SetValue(editor, null);
+                byte[] original = File.ReadAllBytes(active);
+                var pathBox = (TextBox)editor.FindName("PathText");
+                bool accept = false;
+                Microsoft.Win32.SaveFileDialog? prompt = null;
+                typeof(ThtEditorPage).GetProperty("ShowCopyDialog", flags)!.SetValue(editor,
+                    (Func<Microsoft.Win32.SaveFileDialog, bool?>)(dialog =>
+                    {
+                        prompt = dialog;
+                        if (accept) dialog.FileName = created;
+                        return accept;
+                    }));
                 object basePage = typeof(ThtEditorPage).GetField("_base", flags)!.GetValue(editor)!;
                 ((TextBox)((System.Windows.FrameworkElement)basePage).FindName("NameBox")).Text = "NEWLY CREATED MODEL";
-                Assert(await editor.SaveAsync() && File.Exists(created) && editor.HasCatalogChanges && editor.SavedPaths.Contains(created),
+                copyButton.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                Assert(copyButton.IsEnabled && prompt?.InitialDirectory == root && prompt.AddExtension &&
+                       prompt.FileName != Path.GetFileName(active) && prompt.FileName.EndsWith(".tht") &&
+                       pathBox.Text == active && !editor.HasCatalogChanges && editor.HasUnsavedChanges && !File.Exists(created),
+                    "Canceling the suggested copy name preserves the original path and unsaved edits");
+                accept = true;
+                copyButton.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+                while (editor.IsBusy) await Task.Delay(10);
+                Assert(File.Exists(created) && editor.HasCatalogChanges && editor.SavedPaths.Contains(created),
                     "A native THT saved at a new path marks the editor catalog dirty only after success");
+                var parts = new ThtModelParser().LoadAll(created);
+                Assert(pathBox.Text == created && !editor.HasUnsavedChanges && !editor.SavedPaths.Contains(active) &&
+                       ((ComboBox)editor.FindName("PartCombo")).SelectedIndex == 2 &&
+                       parts.Count == 3 && parts[2].Option == "B" && parts[2].ProductName == "NEWLY CREATED MODEL" &&
+                       ((TextBox)((System.Windows.FrameworkElement)basePage).FindName("ModelBox")).Text == "NEW_MODEL",
+                    "Copy opens the new filename with the edited Part, all options, and no pending edits");
+                ((TextBox)((System.Windows.FrameworkElement)basePage).FindName("NameBox")).Text = "ONLY THE COPY";
+                Assert(await editor.SaveAsync() && new ThtModelParser().LoadAll(created)[2].ProductName == "ONLY THE COPY" &&
+                       File.ReadAllBytes(active).SequenceEqual(original), "Subsequent Save only modifies the copy");
                 var page = new ProductionSettingsPage(null, new ProductionSettingsViewModel(initialSettings: new(), saveSettings: _ => throw new Exception("No settings save")), deferInitialLayout: true);
                 typeof(ProductionSettingsPage).GetField("_modelEditor", flags)!.SetValue(page, editor);
                 Assert(page.HasThtCatalogChanges, "The host sees a successful save while the editor is open");
@@ -72,6 +100,40 @@ internal static partial class Program
             }
             finally { catalog.Dispose(); Directory.Delete(root, recursive: true); }
         });
+    }
+
+    private static void TestThtCopySafety()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "JBZ-CopyTht-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "SOURCE.tht"), copy = Path.Combine(root, "Bản sao.tht");
+            File.Copy(Path.Combine(Environment.CurrentDirectory, "Tests", "Fixtures", "MultiPartOptions.tht"), source);
+            var doc = ThtFileService.Load(source);
+            var original = File.ReadAllBytes(source);
+            string hash = IntegratedThtStore.Fingerprint(source);
+            IntegratedThtStore.SaveCopy(doc.Clone(), copy, hash);
+            Assert(File.ReadAllBytes(copy).SequenceEqual(original), "Unedited multipart THT copy is byte-exact");
+            void Reject(string target, string expectedHash)
+            {
+                bool rejected = false;
+                try { IntegratedThtStore.SaveCopy(doc.Clone(), target, expectedHash); }
+                catch (ValidationException) { rejected = true; }
+                Assert(rejected, "Copy must refuse conflicts, invalid extensions and stale files");
+            }
+            Reject(source, hash);
+            Reject(copy, hash);
+            Reject(Path.Combine(root, "invalid.txt"), hash);
+            string next = Path.Combine(root, "NEXT.tht");
+            Reject(next, "STALE");
+            File.WriteAllText(next + ".leak.json", "existing layout");
+            Reject(next, hash);
+            Assert(!File.Exists(next) && File.ReadAllText(next + ".leak.json") == "existing layout" &&
+                   File.ReadAllBytes(source).SequenceEqual(original) && File.ReadAllBytes(copy).SequenceEqual(original),
+                "Rejected copies leave existing THT and companion files intact");
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     private static void TestCatalogRefreshWhileLoading()

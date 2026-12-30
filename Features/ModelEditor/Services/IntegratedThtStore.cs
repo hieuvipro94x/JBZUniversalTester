@@ -28,19 +28,47 @@ public static class IntegratedThtStore
         }
     }
 
-    public static ModelDocument Save(ModelDocument document, string target, string? expectedHash)
+    internal static void ValidateCopyTarget(string source, string target)
+    {
+        target = Path.GetFullPath(target);
+        if (!Path.GetExtension(target).Equals(".tht", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(Path.GetFileNameWithoutExtension(target)))
+            throw new ValidationException("Nhập tên mới cho file có đuôi .tht.");
+        if (target.Equals(Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+            throw new ValidationException("Tên bản sao phải khác tên file gốc trong cùng thư mục.");
+        string layout = LeakLayoutService.LayoutPath(target);
+        if (File.Exists(target) || Directory.Exists(target) || File.Exists(layout) || Directory.Exists(layout))
+            throw new ValidationException("Tên này đã có file THT hoặc cấu hình Leak. Hãy chọn tên khác.");
+    }
+
+    public static ModelDocument SaveCopy(ModelDocument document, string target, string? sourceHash) =>
+        SaveCore(document, target, sourceHash, copy: true);
+
+    public static ModelDocument Save(ModelDocument document, string target, string? expectedHash) =>
+        SaveCore(document, target, expectedHash, copy: false);
+
+    private static ModelDocument SaveCore(ModelDocument document, string target, string? expectedHash, bool copy)
     {
         lock (Gate)
         {
             target = Path.GetFullPath(target);
+            if (copy)
+            {
+                string source = document.SourcePath ?? throw new ValidationException("Hãy mở file THT cần sao chép.");
+                ValidateCopyTarget(source, target);
+                if (expectedHash is null || !File.Exists(source) || Fingerprint(source) != expectedHash)
+                    throw new ValidationException("File THT gốc đã thay đổi hoặc bị di chuyển. Hãy mở lại trước khi sao chép.");
+            }
             if (!target.EndsWith(".tht", StringComparison.OrdinalIgnoreCase)) throw new IOException("Chỉ lưu định dạng THT.");
             string directory = Path.GetDirectoryName(target)!;
             Directory.CreateDirectory(directory);
             string staging = Path.Combine(directory, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp.tht");
             string sidecar = target + ".leak.json";
-            byte[]? original = File.Exists(target) ? File.ReadAllBytes(target) : null;
-            byte[]? originalLeak = File.Exists(sidecar) ? File.ReadAllBytes(sidecar) : null;
-            if (expectedHash is not null && (original is null || !Convert.ToHexString(SHA256.HashData(original)).Equals(expectedHash, StringComparison.Ordinal)))
+            // A copy always uses non-overwriting moves, including when another
+            // process creates the destination after the name dialog closes.
+            byte[]? original = !copy && File.Exists(target) ? File.ReadAllBytes(target) : null;
+            byte[]? originalLeak = !copy && File.Exists(sidecar) ? File.ReadAllBytes(sidecar) : null;
+            if (!copy && expectedHash is not null && (original is null || !Convert.ToHexString(SHA256.HashData(original)).Equals(expectedHash, StringComparison.Ordinal)))
                 throw new IOException("THT đã thay đổi sau khi mở. Hãy mở lại file trước khi lưu.");
             bool replaced = false;
             try
@@ -64,12 +92,14 @@ public static class IntegratedThtStore
                 if (original is null) File.Move(staging, target);
                 else File.Replace(staging, target, backup);
                 replaced = true;
+                bool wroteLayout = false;
                 try
                 {
                     if (File.Exists(staging + ".leak.json"))
                     {
                         if (originalLeak is null) File.Move(staging + ".leak.json", sidecar);
                         else File.Replace(staging + ".leak.json", sidecar, backup + ".leak.json");
+                        wroteLayout = true;
                     }
                     var saved = ThtFileService.Load(target);
                     JBZUniversalTester.Services.ThtBackupCleanupService.Current.TrackSavedFile(target);
@@ -79,9 +109,12 @@ public static class IntegratedThtStore
                 {
                     if (original is null) File.Delete(target);
                     else { File.WriteAllBytes(staging, original); File.Replace(staging, target, null); }
-                    if (originalLeak is null) { if (File.Exists(sidecar)) File.Delete(sidecar); }
-                    else if (!File.ReadAllBytes(sidecar).SequenceEqual(originalLeak))
-                    { File.WriteAllBytes(staging + ".leak.json", originalLeak); File.Replace(staging + ".leak.json", sidecar, null); }
+                    if (wroteLayout)
+                    {
+                        if (originalLeak is null) File.Delete(sidecar);
+                        else if (!File.ReadAllBytes(sidecar).SequenceEqual(originalLeak))
+                        { File.WriteAllBytes(staging + ".leak.json", originalLeak); File.Replace(staging + ".leak.json", sidecar, null); }
+                    }
                     throw;
                 }
             }
