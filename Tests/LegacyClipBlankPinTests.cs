@@ -63,6 +63,13 @@ internal static partial class Program
             }
             catch (TargetInvocationException ex) when (ex.InnerException is ThtExportException) { rejected = true; }
             Assert(rejected, "Legacy blank compatibility cannot accept accidental loss of an originally named branch");
+            ModelLogic.DeletePinAt(loaded.Pins, loaded.Pins.FindIndex(pin => pin.Io == 198));
+            ModelLogic.UpdateConnectorLayout(loaded.Connectors, loaded.Pins);
+            var sparse = IntegratedThtStore.Save(loaded, path, IntegratedThtStore.Fingerprint(path));
+            Assert(sparse.Pins.Single(pin => pin.Io == 199).Line == "" &&
+                   sparse.Pins.All(pin => pin.Line != "a2") &&
+                   new ThtModelParser().Load(path).Clip!.Branches.Select(branch => branch.Name).SequenceEqual(["a4", "a5"]),
+                "A legacy blank following a deleted a2 must not take its name or become an active branch");
         }
         finally { Directory.Delete(root, recursive: true); }
 

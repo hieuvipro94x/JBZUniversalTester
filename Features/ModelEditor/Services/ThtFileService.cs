@@ -80,9 +80,9 @@ public static class ThtFileService
                 var raw = Fit(tables.PinRows[sourceRow], PinHeaders.Length);
                 var localPin = index + 1;
                 var rawLabel = raw[4].Trim();
-                var displayLabel = rawLabel.Length > 0 ? rawLabel : (localPin == 1 ? "AO" : $"a{localPin - 1}");
-                clipPins.Add(new Pin { Io = io, Connector = "CLIP", PinNo = localPin, Line = displayLabel, TestNo = displayLabel,
-                    PinOption = raw[6], WireOption = wireLookup.TryGetValue(displayLabel, out var clipWire) ? clipWire[6] : "",
+                clipPins.Add(new Pin { Io = io, Connector = "CLIP", PinNo = localPin, Line = rawLabel, TestNo = rawLabel,
+                    NativeBlankClipType = rawLabel.Length == 0,
+                    PinOption = raw[6], WireOption = wireLookup.TryGetValue(rawLabel, out var clipWire) ? clipWire[6] : "",
                     SourceThtRowIndex = sourceRow });
             }
             pins.AddRange(clipPins);
@@ -184,7 +184,10 @@ public static class ThtFileService
         // chuyển sang representation đặc biệt của HarnProg.
         ModelLogic.NormalizeHarnProgClip(document.Pins);
         ValidateThtTextFields(document);
-        var connectors = MergeConnectors(document); var pins = MergePins(document); var wires = MergeWires(document);
+        var originalClip = ClipRows(document.ThtState?.PinRows ?? []);
+        var connectors = MergeConnectors(document);
+        var pins = MergePins(document, originalClip);
+        var wires = MergeWires(document, originalClip.Keys);
         ValidateClipPinTypeColumn(document, pins);
         var lines = new List<string>();
         void Section(string[] headers, IEnumerable<List<string>> rows)
@@ -987,12 +990,10 @@ public static class ThtFileService
         return output;
     }
 
-    private static List<List<string>> MergePins(ModelDocument document)
+    private static List<List<string>> MergePins(ModelDocument document, Dictionary<int, int> originalClip)
     {
         var current = document.Pins;
         var stateRows = document.ThtState?.PinRows ?? [];
-        var originalClip = ClipRows(stateRows);
-        var clipIndices = originalClip.Keys.ToHashSet();
 
         var specialPins = HarnProgSpecialPins(current)
             .OrderBy(pin => pin.Io)
@@ -1027,9 +1028,8 @@ public static class ThtFileService
         {
             var old = Fit(stateRows[originalIndex], PinHeaders.Length);
 
-            if (clipIndices.Contains(originalIndex))
+            if (originalClip.TryGetValue(originalIndex, out var oldIo))
             {
-                var oldIo = originalClip[originalIndex];
                 int candidate;
                 if (bySourceRow.TryGetValue(originalIndex, out var trackedClip) &&
                     specialIos.Contains(current[trackedClip].Io))
@@ -1048,20 +1048,7 @@ public static class ThtFileService
                 row[2] = pin.Io.ToString();
                 row[6] = Safe(pin.PinOption);
 
-                var currentLabel = PinTypeLabelFromPin(pin);
-                var expected = ClipLabelForNewPin(
-                    pin,
-                    commonIo,
-                    specialPins.FindIndex(item => item.Io == pin.Io));
-
-                // Round-trip file HarnProg gốc: các row legacy có PIN TYPE rỗng
-                // (ví dụ a6/a12 của WH322244) phải tiếp tục rỗng nếu người dùng
-                // không thực sự thay đổi mapping.
-                row[4] =
-                    string.IsNullOrWhiteSpace(old[4]) &&
-                    currentLabel.Equals(expected, StringComparison.OrdinalIgnoreCase)
-                        ? ""
-                        : currentLabel;
+                row[4] = PinTypeLabelFromPin(pin);
 
                 // Special PIN row luôn để connector/선이름 trống.
                 row[0] = "";
@@ -1318,7 +1305,7 @@ public static class ThtFileService
         }
     }
 
-    private static List<List<string>> MergeWires(ModelDocument document)
+    private static List<List<string>> MergeWires(ModelDocument document, IEnumerable<int> originalClipIndices)
     {
         var specialPins = HarnProgSpecialPins(document.Pins);
         var specialIos = specialPins.Select(pin => pin.Io).ToHashSet();
@@ -1354,7 +1341,28 @@ public static class ThtFileService
         var currentPinByIo = document.Pins.GroupBy(p => p.Io).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single()); var originalWireIos = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         foreach (var op in statePinRows) { var row = Fit(op, PinHeaders.Length); var name = row[1].Trim(); if (name.Length == 0 || !int.TryParse(row[2].Trim(), out var io) || !int.TryParse(row[3].Trim(), out var pn) || io <= 0 || pn <= 0) continue; if (!originalWireIos.TryGetValue(name, out var list)) originalWireIos[name] = list = []; list.Add(io); }
         int? Map(string oldName) { if (currentByName.TryGetValue(oldName.Trim(), out var direct) && !used.Contains(direct)) return direct; var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); if (originalWireIos.TryGetValue(oldName.Trim(), out var ios)) foreach (var io in ios) if (currentPinByIo.TryGetValue(io, out var p) && !string.IsNullOrWhiteSpace(p.Line)) names.Add(p.Line.Trim()); if (names.Count == 1 && currentByName.TryGetValue(names.First(), out var c) && !used.Contains(c)) return c; return null; }
-        foreach (var original in stateRows) { var old = Fit(original, WireHeaders.Length); var idx = Map(old[0]); if (!idx.HasValue) { output.Add(old); continue; } used.Add(idx.Value); var n = current[idx.Value]; for (var c = 0; c < 4; c++) old[c] = n[c]; old[6] = n[6]; output.Add(old); }
+        // Keep unrelated legacy catalog entries. Drop only a named branch whose
+        // native PIN row was removed and whose name is no longer used.
+        var retainedRows = specialPins.Select(pin => pin.SourceThtRowIndex).ToHashSet();
+        var removedBranches = originalClipIndices
+            .Where(index => !retainedRows.Contains(index))
+            .Select(index => statePinRows[index][4].Trim())
+            .Where(label => IsClipLabel(label) && !IsClipCommonLabel(label) && !currentByName.ContainsKey(label))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var original in stateRows)
+        {
+            var old = Fit(original, WireHeaders.Length);
+            if (removedBranches.Contains(old[0].Trim())) continue;
+            var idx = Map(old[0]);
+            if (idx.HasValue)
+            {
+                used.Add(idx.Value);
+                var n = current[idx.Value];
+                for (var c = 0; c < 4; c++) old[c] = n[c];
+                old[6] = n[6];
+            }
+            output.Add(old);
+        }
         for (var i = 0; i < current.Count; i++) if (!used.Contains(i)) output.Add(Fit(current[i], WireHeaders.Length)); return output;
     }
 

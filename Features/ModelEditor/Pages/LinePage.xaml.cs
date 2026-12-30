@@ -518,6 +518,11 @@ public partial class LinePage : UserControl
         WireSearchStatus.Text = "";
     }
 
+    private static bool ClearedClipBranch(LineRow row) =>
+        string.IsNullOrWhiteSpace(row.Line) &&
+        row.Connector.Trim().Equals("CLIP", StringComparison.OrdinalIgnoreCase) &&
+        ModelLogic.TryNormalizeHarnProgPinTypeLabel(row.Original.Line, out var label) && label != "AO";
+
     public List<Pin> ReadData()
     {
         if (!Grid.CommitEdit(DataGridEditingUnit.Cell, true) || !Grid.CommitEdit(DataGridEditingUnit.Row, true))
@@ -530,11 +535,14 @@ public partial class LinePage : UserControl
 
         // Nếu I/O được đổi bằng tay, mọi MainIo/Coupling cũ phải đi theo I/O mới
         // để quan hệ dây không bị đứt chỉ vì đổi số kênh.
-        var ioMap = Rows
+        // Only an explicit clear of an existing aN removes a branch. Keeping the
+        // row would restore its old TestNo or generate a new aN on normalization.
+        var kept = Rows.Where(row => !ClearedClipBranch(row)).ToList();
+        var ioMap = kept
             .GroupBy(row => row.Original.Io)
             .ToDictionary(group => group.Key, group => group.Last().Io);
 
-        return Rows.Select(row =>
+        var pins = kept.Select(row =>
         {
             var pin = row.Original.Clone();
             pin.Io = row.Io;
@@ -552,6 +560,12 @@ public partial class LinePage : UserControl
                 .ToList();
             return pin;
         }).ToList();
+        if (kept.Count != Rows.Count)
+        {
+            HasStructuralChanges = true;
+            ModelLogic.NormalizeHarnProgClip(pins);
+        }
+        return pins;
     }
 
     private void Grid_BeginningEdit(object sender, DataGridBeginningEditEventArgs e)
@@ -662,6 +676,12 @@ public partial class LinePage : UserControl
             return;
         }
         var pins = ReadData();
+        if (ClearedClipBranch(Rows[index]))
+        {
+            WireSearchStatus.Text = "Chọn một dòng còn sử dụng để chèn chân.";
+            return;
+        }
+        index -= Rows.Take(index).Count(ClearedClipBranch);
         try { ModelLogic.InsertPinAfter(pins, index); }
         catch (ValidationException ex)
         {
@@ -687,7 +707,12 @@ public partial class LinePage : UserControl
             return;
         }
         var pins = ReadData();
-        try { ModelLogic.DeletePinAt(pins, index); }
+        bool alreadyRemoved = ClearedClipBranch(Rows[index]);
+        index -= Rows.Take(index).Count(ClearedClipBranch);
+        try
+        {
+            if (!alreadyRemoved) ModelLogic.DeletePinAt(pins, index);
+        }
         catch (ValidationException ex)
         {
             MessageBox.Show(ex.Message, "Không thể xóa dòng", MessageBoxButton.OK, MessageBoxImage.Warning);

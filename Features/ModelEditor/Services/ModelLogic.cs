@@ -40,7 +40,9 @@ public static class ModelLogic
             throw new ValidationException("Hãy chọn dòng cần xóa.");
         if (pins.Count == 1)
             throw new ValidationException("Model phải còn ít nhất một PIN.");
-        bool preserve = PreservePhysicalNumbers(pins);
+        // CLIP labels are routed by physical IO, including before the first save.
+        bool preserve = pins[selectedIndex].Connector.Trim().Equals("CLIP", StringComparison.OrdinalIgnoreCase)
+            || PreservePhysicalNumbers(pins);
         pins.RemoveAt(selectedIndex);
         if (preserve) RebuildConnections(pins);
         else RenumberPinRows(pins);
@@ -280,6 +282,11 @@ public static class ModelLogic
         for (var index = 0; index < specialPins.Count; index++)
         {
             var pin = specialPins[index];
+
+            // An unnamed native slot is not a new pin. Its ordinal can change
+            // after deleting a neighbour and must never create a new branch.
+            if (pin.NativeBlankClipType && pin.Line.Length == 0 && pin.TestNo.Length == 0)
+                continue;
 
             string label;
             if (TryNormalizeHarnProgPinTypeLabel(pin.Line, out var lineLabel))

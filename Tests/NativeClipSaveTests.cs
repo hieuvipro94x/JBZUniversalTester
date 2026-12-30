@@ -37,8 +37,75 @@ internal static partial class Program
             IntegratedThtStore.Save(document, source, null);
             VerifyNativeClipSaveCopy(source);
             TestWirePinEditing(source);
+            TestClearedClipBranch(root);
         }
         finally { Directory.Delete(root, true); }
+    }
+
+    private static void TestClearedClipBranch(string root)
+    {
+        string path = Path.Combine(root, "CLEAR-BRANCH.tht");
+        var doc = new ModelDocument
+        {
+            SourceFormat = "tht", Base = new() { Model = "CLEAR", Number = "CLEAR", Name = "CLIP" },
+            Connectors = [new() { Name = "CN1", PinCount = 2, StartIo = 1 },
+                          new() { Name = "CLIP", PinCount = 4, StartIo = 3 },
+                          new() { Name = "CN2", PinCount = 1, StartIo = 7 }]
+        };
+        doc.Pins = ModelLogic.RegeneratePins(doc.Connectors, []);
+        doc.Pins[0].Line = doc.Pins[1].Line = "W1";
+        Assert(doc.Pins.Skip(2).Take(4).Select(p => p.Line).SequenceEqual(["AO", "a1", "a2", "a3"]),
+            "A new CLIP starts with all automatic labels");
+        var copy = doc.Clone();
+        ModelLogic.DeletePinAt(copy.Pins, 4);
+        Assert(copy.Pins.Any(p => p.Line == "a3" && p.Io == 6) && copy.Pins.Last().Io == 7,
+            "Deleting a new CLIP row must not shift a3 or the following connector");
+        var firstSave = doc.Clone();
+        OnSettingsDispatcher(() =>
+        {
+            var lines = new LinePage();
+            lines.LoadPart(firstSave);
+            lines.Rows.Single(row => row.Line == "a2").Line = "";
+            firstSave.Pins = lines.ReadData();
+            Assert(lines.HasStructuralChanges, "Clearing an automatic label updates the CLIP connector count");
+            ModelLogic.UpdateConnectorLayout(firstSave.Connectors, firstSave.Pins);
+            return Task.CompletedTask;
+        });
+        var firstFile = IntegratedThtStore.Save(firstSave, Path.Combine(root, "FIRST-SAVE.tht"), null);
+        Assert(firstFile.Pins.Where(p => p.Connector == "CLIP").Select(p => (p.Line, p.Io))
+            .SequenceEqual([("AO", 3), ("a1", 4), ("a3", 6)]), "First save retains sparse branch labels and IO");
+        IntegratedThtStore.Save(doc, path, null);
+        OnSettingsDispatcher(async () =>
+        {
+            var editor = new ThtEditorPage();
+            await editor.OpenPathAsync(path);
+            var show = typeof(ThtEditorPage).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            show.Invoke(editor, [3]);
+            var wires = (LinePage)((ContentControl)editor.FindName("ContentHost")).Content;
+            wires.Rows.Single(row => row.Line == "a2").Line = "";
+            Assert(editor.HasUnsavedChanges && await editor.SaveAsync(), "A cleared Clip branch can be saved");
+            Assert(!wires.Rows.Any(row => row.Line == "a2" || row.Io == 5) &&
+                   wires.Rows.Any(row => row.Line == "a3" && row.Io == 6) &&
+                   wires.Rows.Any(row => row.Connector == "CN2" && row.Io == 7),
+                "Save removes a2 alone and retains physical IO numbers and ordinary blank pins");
+            await editor.OpenPathAsync(path);
+            show.Invoke(editor, [3]);
+            Assert(!editor.HasUnsavedChanges && wires.Rows.All(row => row.Line != "a2"),
+                "Reopening does not regenerate the cleared branch");
+            show.Invoke(editor, [0]);
+            var basic = (BasePage)((ContentControl)editor.FindName("ContentHost")).Content;
+            ((TextBox)basic.FindName("NameBox")).Text = "SAVE AGAIN";
+            Assert(await editor.SaveAsync(), "Subsequent metadata edits keep the sparse CLIP layout");
+        });
+        var reopened = ThtFileService.Load(path);
+        Assert(reopened.Connectors.Single(c => c.Name == "CLIP").PinCount == 3 &&
+               reopened.ThtState!.PinRows.All(row => row[2] != "5") &&
+               reopened.ThtState.WireRows.All(row => row[0] != "a2") &&
+               reopened.Pins.Single(p => p.Line == "AO").Coupling.SequenceEqual([4, 6]),
+            "Removed CLIP branch is absent from the PIN table, catalog and AO coupling");
+        var runtime = new ThtModelParser().Load(path);
+        Assert(runtime.Clip?.CommonIo == 3 && runtime.Clip.Branches.Select(b => (b.Name, b.TargetIo))
+                .SequenceEqual([("a1", 4), ("a3", 6)]), "Production reads only a1 and a3 at the original IOs");
     }
 
     private static void VerifyNativeClipSaveCopy(string source)

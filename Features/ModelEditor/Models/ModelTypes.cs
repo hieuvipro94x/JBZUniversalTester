@@ -50,6 +50,7 @@ public sealed class Pin
     public string Thickness { get; set; } = "";
     public string Color { get; set; } = "";
     public string TestNo { get; set; } = "";
+    internal bool NativeBlankClipType { get; set; }
     public string PinOption { get; set; } = "";
     public string WireOption { get; set; } = "";
     public int SourceThtRowIndex { get; set; } = -1;
@@ -66,6 +67,7 @@ public sealed class Pin
         Thickness = Thickness,
         Color = Color,
         TestNo = TestNo,
+        NativeBlankClipType = NativeBlankClipType,
         PinOption = PinOption,
         WireOption = WireOption,
         SourceThtRowIndex = SourceThtRowIndex,
